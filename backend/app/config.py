@@ -1,0 +1,24 @@
+import os
+
+
+def _db_url():
+    url = os.environ.get("DATABASE_URL", "sqlite:///dahira_dev.db").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        # Pilote explicite : SQLAlchemy 2.1 utilise psycopg (v3) par d?faut
+        url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
+
+class Config:
+    APP_ENV = os.environ.get("APP_ENV", "development")
+    SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-a-changer")
+    JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "dev-jwt-a-changer")
+    JWT_ACCESS_TOKEN_EXPIRES = 60 * 60 * 8  # 8 h
+    SQLALCHEMY_DATABASE_URI = _db_url()
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    MAX_CONTENT_LENGTH = 6 * 1024 * 1024  # 6 Mo par requête
+    CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+    BACKUP_DIR = os.environ.get("BACKUP_DIR", "backups")
