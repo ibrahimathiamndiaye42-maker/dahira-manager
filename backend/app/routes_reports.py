@@ -18,6 +18,14 @@ from .utils import (ApiError, MONTHS_FR, audit, fmt_date, fmt_dt, fmt_money, loc
 STATUS_FR = {"paid": "Payé", "partial": "Partiellement payé", "unpaid": "Impayé", "pending": "En attente", "free": "Contribution libre"}
 
 
+def _check_size(blob, what):
+    """Sur Vercel, une réponse > 4,5 Mo est refusée par la plateforme : message clair plutôt qu'une erreur obscure."""
+    from flask import current_app
+    if current_app.config.get("SERVERLESS") and len(blob) > current_app.config["MAX_RESPONSE_BYTES"]:
+        raise ApiError(f"{what} ({len(blob) // 1024} Ko) dépasse la limite de téléchargement de l'hébergement (4,5 Mo). "
+                       "Utilisez la sauvegarde en ligne de commande depuis votre PC (voir le guide de maintenance).", 413)
+
+
 def _pdf_response(blob, name):
     return Response(blob, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -360,12 +368,18 @@ def backups_run():
     try:
         blob, manifest = backup_svc.make_backup()
         backup_svc.verify_backup(blob)  # relecture immédiate : une sauvegarde non vérifiée n'est pas fiable
+        _check_size(blob, "La sauvegarde")
         name = f"SAUVEGARDE_DAHIRA_{local(utcnow()).strftime('%Y%m%d_%H%M%S')}.zip"
         db.session.add(BackupLog(kind="full", status="success", filename=name, size=len(blob),
                                  sha256=hashlib.sha256(blob).hexdigest(), details=str(manifest["tables"]), user_id=g.user.id))
         audit(g.user, "backup_run", "backup", new={"filename": name, "size": len(blob)})
         db.session.commit()
         return Response(blob, mimetype="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    except ApiError as exc:
+        db.session.rollback()
+        db.session.add(BackupLog(kind="full", status="error", details=exc.message[:500], user_id=g.user.id))
+        db.session.commit()
+        raise
     except Exception as exc:  # noqa
         db.session.rollback()
         db.session.add(BackupLog(kind="full", status="error", details=str(exc)[:500], user_id=g.user.id))
@@ -409,6 +423,7 @@ def archives(year, month):
             head, rows = _dataset(g.user, kind)
             data, _, name = _file(head, rows, "csv", kind.upper())
             z.writestr(f"{base}/{name}", data)
+    _check_size(buf.getvalue(), "L'archive")
     db.session.add(BackupLog(kind="archive", status="success", filename=f"ARCHIVE_{year}_{month:02d}.zip", size=buf.tell(), user_id=g.user.id))
     audit(g.user, "archive_download", "backup", new={"year": year, "month": month})
     db.session.commit()

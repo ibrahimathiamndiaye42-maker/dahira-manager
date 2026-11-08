@@ -22,13 +22,26 @@ async function request(path, { method = 'GET', body, form, raw } = {}) {
   return raw ? res : res.json()
 }
 
+// Les hébergeurs serverless refusent les requêtes > 4,5 Mo : on réduit les grosses photos avant l'envoi.
+async function shrink(file, maxPx = 1600) {
+  if (!/^image\/(jpeg|png)$/.test(file.type) || file.size < 1_000_000) return file
+  try {
+    const img = await createImageBitmap(file)
+    const r = Math.min(1, maxPx / Math.max(img.width, img.height))
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * r); c.height = Math.round(img.height * r)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise((res) => c.toBlob(res, file.type, 0.85))
+    return blob && blob.size < file.size ? new File([blob], file.name, { type: file.type }) : file
+  } catch (e) { return file }
+}
+
 export const api = {
   get: (p) => request(p),
   post: (p, body) => request(p, { method: 'POST', body: body || {} }),
   patch: (p, body) => request(p, { method: 'PATCH', body }),
   put: (p, body) => request(p, { method: 'PUT', body }),
   del: (p, body) => request(p, { method: 'DELETE', body }),
-  upload: (p, file) => { const f = new FormData(); f.append('file', file); return request(p, { method: 'POST', form: f }) },
+  upload: async (p, file) => { const f = new FormData(); f.append('file', await shrink(file)); return request(p, { method: 'POST', form: f }) },
   async download(p, method = 'GET', body) {
     const res = await request(p, { method, body, raw: true })
     const cd = res.headers.get('Content-Disposition') || ''

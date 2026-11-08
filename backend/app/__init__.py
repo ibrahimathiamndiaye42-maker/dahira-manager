@@ -119,6 +119,15 @@ def register_cli(app):
         db.session.commit()
         click.echo(f"OK : {os.path.join(out, name)}")
 
+    @app.cli.command("verify-backup")
+    @click.argument("file", type=click.Path(exists=True))
+    def verify_backup_cmd(file):
+        """Contrôle l'intégrité d'un fichier de sauvegarde (sans toucher à la base)."""
+        from .services import backup
+        with open(file, "rb") as fh:
+            m = backup.verify_backup(fh.read())
+        click.echo(f"Sauvegarde valide, créée le {m['created_at']} : {m['tables']}")
+
     @app.cli.command("restore-backup")
     @click.argument("file", type=click.Path(exists=True))
     @click.option("--confirm", is_flag=True, help="Obligatoire pour lancer la restauration")

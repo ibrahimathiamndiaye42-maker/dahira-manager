@@ -99,13 +99,20 @@ def serialize(obj, exclude=("password_hash", "data")):
     return {c.name: getattr(obj, c.name) for c in obj.__table__.columns if c.name not in exclude}
 
 
+def client_ip():
+    """Adresse du client (derrière le proxy de Vercel : premier élément de X-Forwarded-For)."""
+    if not request:
+        return None
+    return (request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr or "")[:60] or None
+
+
 def audit(user, action, object_type, object_id=None, old=None, new=None, reason=None):
     def dump(v):
         return json.dumps(v, default=str, ensure_ascii=False) if v is not None else None
     db.session.add(AuditLog(user_id=user.id if user else None, username=user.username if user else None,
                             action=action, object_type=object_type, object_id=object_id,
                             old_values=dump(old), new_values=dump(new), reason=reason,
-                            ip=request.remote_addr if request else None))
+                            ip=client_ip()))
 
 
 def get_settings():

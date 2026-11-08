@@ -1,5 +1,4 @@
 import re
-import time
 import zipfile
 from io import BytesIO
 
@@ -15,9 +14,6 @@ from .models import (AssociationSetting, Counter, Fund, FundMember, Installment,
 from .services import finance, pdf
 from .utils import (ApiError, SETTING_KEYS, audit, get_settings, parse_date, serialize)
 
-_fails = {}
-
-
 # ---------- authentification ----------
 def user_dict(u):
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "role": u.role,
@@ -26,17 +22,23 @@ def user_dict(u):
 
 @bp.post("/auth/login")
 def login():
+    from datetime import timedelta
+    from .models import AuditLog
+    from .utils import client_ip
     data = request.get_json(silent=True) or {}
-    uname = str(data.get("username", "")).strip().lower()
-    key = (uname, request.remote_addr)
-    recent = [t for t in _fails.get(key, []) if time.time() - t < 300]
-    if len(recent) >= 5:
+    uname = str(data.get("username", "")).strip().lower()[:60]
+    ip = client_ip()
+    # Limiteur stocké en base (le journal d'audit) : fonctionne même si plusieurs instances servent l'application.
+    since = utcnow() - timedelta(minutes=5)
+    recent = AuditLog.query.filter(AuditLog.action == "login_failed", AuditLog.username == uname,
+                                   AuditLog.ip == ip, AuditLog.created_at >= since).count()
+    if recent >= 5:
         raise ApiError("Trop de tentatives. Réessayez dans 5 minutes.", 429)
     user = User.query.filter(User.username == uname).first()
     if not user or not user.is_active or not check_password_hash(user.password_hash, str(data.get("password", ""))):
-        _fails[key] = recent + [time.time()]
+        db.session.add(AuditLog(action="login_failed", object_type="user", username=uname, ip=ip))
+        db.session.commit()
         raise ApiError("Identifiants incorrects", 401)
-    _fails.pop(key, None)
     return jsonify({"token": create_access_token(identity=str(user.id)), "user": user_dict(user)})
 
 
@@ -134,8 +136,8 @@ def save_image(file, kind, max_px, user, allow_pdf=False):
     if not file:
         raise ApiError("Fichier manquant")
     raw = file.read()
-    if not raw or len(raw) > 5 * 1024 * 1024:
-        raise ApiError("Fichier vide ou trop volumineux (max 5 Mo)")
+    if not raw or len(raw) > 4 * 1024 * 1024:
+        raise ApiError("Fichier vide ou trop volumineux (max 4 Mo)")
     if allow_pdf and raw[:5] == b"%PDF-":
         return StoredFile(kind=kind, filename=(file.filename or "justificatif.pdf")[:200], mimetype="application/pdf",
                           size=len(raw), data=raw, created_by=user.id)
