@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, can, date, dateTime, money } from '../api'
 import Badge from '../components/Badge.vue'
 import Photo from '../components/Photo.vue'
+import Signature from '../components/Signature.vue'
 import MemberPaymentForm from '../components/MemberPaymentForm.vue'
 const id = useRoute().params.id; const router = useRouter()
 const m = ref(null); const funds = ref([]); const open = ref(null); const st = ref(null); const error = ref(''); const ok = ref(''); const cards = ref([]); const sectors = ref([])
@@ -12,6 +13,15 @@ async function load() { try { m.value = await api.get('/members/' + id); funds.v
 onMounted(async () => { sectors.value = await api.get('/sectors'); load() })
 async function toggle(f) { if (open.value === f.fund_id) { open.value = null; return } open.value = f.fund_id; st.value = await api.get(`/funds/${f.fund_id}/members/${id}/statement`) }
 async function photo(e) { try { await api.upload(`/members/${id}/photo`, e.target.files[0]); await load() } catch (x) { error.value = x.message } }
+async function signature(e) {
+  error.value = ok.value = ''
+  try { await api.upload(`/members/${id}/signature`, e.target.files[0]); ok.value = 'Signature enregistrée. La carte a été régénérée.'; await load() } catch (x) { error.value = x.message }
+  e.target.value = ''
+}
+async function removeSignature() {
+  error.value = ok.value = ''
+  try { await api.del(`/members/${id}/signature`); ok.value = 'Signature retirée. La carte a été régénérée.'; await load() } catch (x) { error.value = x.message }
+}
 async function setActive(v) { await api.patch('/members/' + id, { is_active: v }); load() }
 function startEdit() {
   Object.assign(form, { last_name: m.value.last_name, first_name: m.value.first_name, phone: m.value.phone || '', sex: m.value.sex, sector_id: m.value.sector_id || '', joined_on: m.value.joined_on, notes: m.value.notes || '' })
@@ -37,6 +47,7 @@ const sign = (n) => (n >= 0 ? '+' : '−') + money(Math.abs(n))
       <div style="flex:1;min-width:220px">
         <p><b>{{ m.number }}</b><br />Secteur : {{ m.sector_name || '— (non renseigné)' }} · {{ m.sex === 'H' ? 'Homme' : 'Femme' }}<br />Téléphone : {{ m.phone || '—' }}<br />Adhésion : {{ date(m.joined_on) }}</p>
         <p v-if="m.notes" class="muted">{{ m.notes }}</p>
+        <div style="margin:.2rem 0 .8rem"><label>Signature (imprimée sur la carte)</label><Signature :file-id="m.signature_file_id" /></div>
         <div class="row" style="margin:0">
           <button v-if="can('payments.write') && m.is_active" class="btn" style="background:var(--secondary);color:#1d1a10" @click="pay = true">+ Enregistrer un versement</button>
           <button class="btn" @click="dl(`/members/${id}/card`)">Carte PDF (recto-verso)</button>
@@ -45,6 +56,8 @@ const sign = (n) => (n >= 0 ? '+' : '−') + money(Math.abs(n))
             <button class="btn light" @click="dl(`/members/${id}/card`, 'POST')">Régénérer la carte</button>
             <button class="btn light" @click="setActive(!m.is_active)">{{ m.is_active ? 'Désactiver' : 'Activer' }}</button>
             <label class="btn light" style="margin:0">Remplacer la photo<input type="file" accept="image/png,image/jpeg" hidden @change="photo" /></label>
+            <label class="btn light" style="margin:0">{{ m.signature_file_id ? 'Remplacer la signature' : 'Importer la signature' }}<input type="file" accept="image/png,image/jpeg" hidden @change="signature" /></label>
+            <button v-if="m.signature_file_id" class="btn light" @click="removeSignature">Retirer la signature</button>
           </template>
           <button v-if="can('members.delete') && !m.is_active" class="btn danger" @click="startDelete">Supprimer définitivement</button>
         </div>

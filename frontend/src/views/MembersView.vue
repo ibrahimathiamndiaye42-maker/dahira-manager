@@ -4,7 +4,7 @@ import { api, can, date } from '../api'
 import Badge from '../components/Badge.vue'
 const members = ref([]); const sectors = ref([]); const error = ref(''); const ok = ref('')
 const f = reactive({ q: '', sector_id: '', sex: '', is_active: '' })
-const selected = ref([]); const show = ref(false); const photo = ref(null); const preview = ref(null)
+const selected = ref([]); const show = ref(false); const photo = ref(null); const preview = ref(null); const signature = ref(null); const sigPreview = ref(null)
 const form = reactive({ last_name: '', first_name: '', phone: '', sex: 'H', sector_id: '', joined_on: new Date().toISOString().slice(0, 10), notes: '' })
 
 async function load() {
@@ -12,6 +12,7 @@ async function load() {
   try { members.value = await api.get('/members?' + p) } catch (e) { error.value = e.message }
 }
 onMounted(async () => { sectors.value = await api.get('/sectors'); load() })
+function pickSig(e) { signature.value = e.target.files[0]; sigPreview.value = signature.value ? URL.createObjectURL(signature.value) : null }
 function pick(e) { photo.value = e.target.files[0]; preview.value = photo.value ? URL.createObjectURL(photo.value) : null }
 // Recadrage simple : l'image est recadrée au format portrait 3:4 centré avant l'envoi.
 async function cropPortrait(file) {
@@ -27,7 +28,9 @@ async function save() {
   try {
     const m = await api.post('/members', { ...form, sector_id: form.sector_id || null })
     if (photo.value) await api.upload(`/members/${m.id}/photo`, await cropPortrait(photo.value))
-    ok.value = `Membre ${m.number} créé, carte générée.`; show.value = false; photo.value = preview.value = null
+    let sigErr = ''
+    if (signature.value) { try { await api.upload(`/members/${m.id}/signature`, signature.value) } catch (e) { sigErr = ` Signature non enregistrée : ${e.message}` } }
+    ok.value = `Membre ${m.number} créé, carte générée.` + sigErr; show.value = false; photo.value = preview.value = signature.value = sigPreview.value = null
     Object.assign(form, { last_name: '', first_name: '', phone: '', notes: '' }); load()
   } catch (e) { error.value = e.message }
 }
@@ -63,6 +66,8 @@ async function batch() { try { await api.download('/members/cards/batch', 'POST'
     </div>
     <div class="field"><label>Photo d'identité (facultative — fichier ou appareil photo)</label><input type="file" accept="image/png,image/jpeg" capture="user" @change="pick" /></div>
     <img v-if="preview" :src="preview" class="photo" style="margin-bottom:.7rem" />
+    <div class="field"><label>Signature (facultative — photo d'une signature à l'encre foncée sur papier blanc)</label><input type="file" accept="image/png,image/jpeg" @change="pickSig" /></div>
+    <img v-if="sigPreview" :src="sigPreview" class="sigbox" style="margin-bottom:.7rem" />
     <div class="field"><label>Informations complémentaires</label><textarea v-model="form.notes" rows="2"></textarea></div>
     <button class="btn" @click="save">Enregistrer</button> <button class="btn light" @click="show = false">Annuler</button>
   </div></div>

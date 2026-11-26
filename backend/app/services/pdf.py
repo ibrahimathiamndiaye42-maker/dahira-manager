@@ -24,7 +24,21 @@ def _photo(member):
     return ImageReader(BytesIO(f.data)) if f else None
 
 
-CARD_LAYOUT = 2  # 1 = ancien modèle recto seul ; 2 = recto-verso
+def _signature(member):
+    fid = getattr(member, "signature_file_id", None)
+    f = db.session.get(StoredFile, fid) if fid else None
+    return ImageReader(BytesIO(f.data)) if f else None
+
+
+def _fit(c, text, font, size, max_w):
+    """Réduit la taille de police pour que le texte tienne dans max_w (jamais en dessous de 4,5 pt)."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    while size > 4.5 and stringWidth(text, font, size) > max_w:
+        size -= 0.25
+    c.setFont(font, size)
+
+
+CARD_LAYOUT = 3  # 1 = ancien modèle recto seul ; 2 = recto-verso ; 3 = recto-verso avec signature du membre en image
 
 
 def build_card(member):
@@ -96,30 +110,39 @@ def build_card(member):
     c.setFillColor(prim)
     c.setFont("Helvetica-Bold", 8.5)
     c.drawString(tx, H - 26 * mm, member.number)
+    c.setFont("Helvetica-Bold", 6.5)
+    c.setFillColor(prim if member.is_active else colors.HexColor("#9B2C2C"))
+    c.drawRightString(W - 4 * mm, H - 26 * mm, "STATUT : " + ("ACTIF" if member.is_active else "INACTIF"))
     c.setFillColor(colors.black)
-    c.setFont("Helvetica", 7)
     lines = [f"Secteur : {member.sector.name if member.sector else '-'}",
              f"Catégorie : {'Homme' if member.sex == 'H' else 'Femme'}",
              f"Adhésion : {fmt_date(member.joined_on)}"]
     if member.phone:
         lines.append(f"Tél. : {member.phone}")
     for i, t in enumerate(lines):
-        c.drawString(tx, H - (30.5 + 4 * i) * mm, t[:42])
-    c.setFont("Helvetica-Bold", 6.5)
-    c.setFillColor(prim if member.is_active else colors.HexColor("#9B2C2C"))
-    c.drawRightString(W - 4 * mm, 3.2 * mm, "STATUT : " + ("ACTIF" if member.is_active else "INACTIF"))
-    # contact + signature
-    c.setFillColor(colors.HexColor("#555555"))
-    c.setFont("Helvetica", 5.5)
-    contact = " · ".join(x for x in [s["phone"], s["address"]] if x)
-    if contact:
-        c.drawString(4 * mm, 6.5 * mm, contact[:70])
-    if s["footer_text"]:
-        c.drawString(4 * mm, 3.8 * mm, s["footer_text"][:70])
+        y = H - (30 + 3.7 * i) * mm
+        # les lignes basses laissent la place au cadre de signature à droite
+        _fit(c, t[:42], "Helvetica", 7, (W - 4 * mm - tx) if i == 0 else 25 * mm)
+        c.drawString(tx, y, t[:42])
+
+    # cadre de signature (en bas à droite) : signature du membre importée en image, sinon cadre vide à signer
+    sx, sy, sw, sh = W - 28.6 * mm, 5 * mm, 24.6 * mm, 13 * mm
     c.setStrokeColor(colors.HexColor("#9AA5A0"))
-    c.rect(W - 28 * mm, 8 * mm, 24 * mm, 9 * mm, stroke=1, fill=0)
-    c.setFont("Helvetica", 5)
-    c.drawCentredString(W - 16 * mm, 9 * mm, "Signature / cachet")
+    c.setLineWidth(0.5)
+    c.roundRect(sx, sy, sw, sh, 1 * mm, stroke=1, fill=0)
+    c.setFillColor(colors.HexColor("#555555"))
+    c.setFont("Helvetica", 4.5)
+    c.drawCentredString(sx + sw / 2, sy + sh - 2.6 * mm, "Signature du titulaire")
+    sig = _signature(member)
+    if sig:
+        c.drawImage(sig, sx + 1.5 * mm, sy + 1 * mm, sw - 3 * mm, sh - 4.4 * mm, preserveAspectRatio=True, anchor="c", mask="auto")
+
+    # coordonnées de l'association (bas de carte)
+    c.setFillColor(colors.HexColor("#555555"))
+    contact = " · ".join(x for x in [s["phone"], s["address"], s["footer_text"]] if x)
+    if contact:
+        _fit(c, contact, "Helvetica", 5, W - 8 * mm)
+        c.drawCentredString(W / 2, 2.4 * mm, contact)
     c.showPage()
     c.save()
     return buf.getvalue()

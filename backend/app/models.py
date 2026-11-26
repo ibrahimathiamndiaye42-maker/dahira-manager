@@ -39,7 +39,7 @@ class StoredFile(db.Model):
     """Fichiers (photos, logo, justificatifs, cartes PDF) stockés en base : persistants et sauvegardés avec elle."""
     __tablename__ = "stored_files"
     id = db.Column(db.Integer, primary_key=True)
-    kind = db.Column(db.String(30), nullable=False)  # photo | logo | receipt | card
+    kind = db.Column(db.String(30), nullable=False)  # photo | signature | logo | receipt | card
     filename = db.Column(db.String(200), nullable=False)
     mimetype = db.Column(db.String(80), nullable=False)
     size = db.Column(db.Integer, nullable=False)
@@ -79,6 +79,7 @@ class Member(db.Model):
     sector_id = db.Column(db.Integer, db.ForeignKey("sectors.id"), index=True)
     joined_on = db.Column(db.Date, nullable=False)
     photo_file_id = db.Column(db.Integer, db.ForeignKey("stored_files.id"))
+    signature_file_id = db.Column(db.Integer, db.ForeignKey("stored_files.id"))
     notes = db.Column(db.Text)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)

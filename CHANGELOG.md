@@ -1,5 +1,12 @@
 # Journal des versions
 
+## V4 — signature du membre sur la carte + application installable
+- **Signature du membre en image** : sur la fiche (*Importer la signature* / *Remplacer* / *Retirer*) et à la création du membre. On importe une photo ou un scan de la signature (JPG/PNG, encre foncée sur papier blanc) : le fond clair est supprimé automatiquement, l'image est recadrée sur le tracé puis imprimée dans un cadre « Signature du titulaire » au verso de la carte. Sans signature importée, le cadre reste vide pour signer à la main. La carte est régénérée automatiquement (l'ancienne reste dans l'historique).
+- **Verso de carte revu** (modèle 3) : cadre de signature bien visible en bas à droite, statut sur la ligne du numéro, coordonnées de l'association sur une seule ligne en bas. Les anciennes cartes sont régénérées au nouveau modèle au prochain téléchargement.
+- **Installer l'application** (PWA) : bouton « Installer l'application » dans le menu et sur la page de connexion. Android/PC (Chrome, Edge) : installation en un clic ; iPhone/iPad : explication « Partager > Sur l'écran d'accueil ». L'application s'ouvre ensuite dans sa propre fenêtre, avec son icône. Les données (API) ne sont jamais mises en cache ni stockées hors ligne.
+- Suppression définitive d'un membre : la signature est effacée avec le reste. Contrôle d'accès : une signature n'est visible que par les utilisateurs autorisés à voir ce membre.
+- Base : migration `7d2f9c41a8b3` (1 colonne ajoutée à `members`, aucune donnée modifiée). Tests : 52.
+
 ## V3.1 — hébergement tout-Vercel
 - Backend adapté à Vercel (Python/Flask « zero config » via `index.py`/`wsgi.py`, Python 3.12) : pas de pool de connexions persistant (adapté au pooler Neon), limite de requête alignée sur les 4,5 Mo de Vercel, photos réduites automatiquement par le navigateur avant envoi.
 - Limiteur de tentatives de connexion stocké en base (efficace même avec plusieurs instances) ; adresse IP réelle lue depuis `X-Forwarded-For`.

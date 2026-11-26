@@ -161,12 +161,53 @@ def save_image(file, kind, max_px, user, allow_pdf=False):
                       mimetype="image/jpeg" if fmt == "JPEG" else "image/png")
 
 
+def save_signature(file, user):
+    """Signature importée (photo ou scan sur papier blanc) : le fond clair devient transparent, l'image est
+    recadrée sur le tracé et réduite ; elle s'imprime proprement sur la carte, quel que soit le fond."""
+    if not file:
+        raise ApiError("Fichier manquant")
+    raw = file.read()
+    if not raw or len(raw) > 4 * 1024 * 1024:
+        raise ApiError("Fichier vide ou trop volumineux (max 4 Mo)")
+    try:
+        img = Image.open(BytesIO(raw))
+        fmt = img.format
+        img.verify()
+        img = Image.open(BytesIO(raw))
+    except (UnidentifiedImageError, OSError):
+        raise ApiError("Image invalide")
+    if fmt not in ("JPEG", "PNG"):
+        raise ApiError("Formats acceptés : JPG, JPEG, PNG")
+    img = img.convert("RGBA")
+    img.thumbnail((1200, 1200))
+    fond = Image.new("RGB", img.size, (255, 255, 255))
+    fond.paste(img, mask=img.split()[3])  # une signature PNG déjà transparente est posée sur du blanc
+    lum = fond.convert("L")
+    alpha = lum.point(lambda v: 255 if v <= 140 else (0 if v >= 225 else int(255 * (225 - v) / 85)))
+    box = alpha.point(lambda v: 255 if v > 40 else 0).getbbox()
+    if not box:
+        raise ApiError("Aucune signature détectée : signez à l'encre foncée sur une feuille blanche, bien éclairée")
+    m = 12
+    box = (max(0, box[0] - m), max(0, box[1] - m), min(img.width, box[2] + m), min(img.height, box[3] + m))
+    out_img = fond.convert("RGBA")
+    out_img.putalpha(alpha)
+    out_img = out_img.crop(box)
+    out_img.thumbnail((700, 280))
+    out = BytesIO()
+    out_img.save(out, "PNG", optimize=True)
+    data = out.getvalue()
+    return StoredFile(kind="signature", filename="signature.png", mimetype="image/png", size=len(data), data=data,
+                      created_by=user.id)
+
+
 @bp.get("/files/<int:fid>")
 @require()
 def file_get(fid):
     f = db.session.get(StoredFile, fid) or (_ for _ in ()).throw(ApiError("Fichier introuvable", 404))
-    if f.kind in ("photo", "card"):  # visible seulement pour un utilisateur autorisé à voir ce membre
+    if f.kind in ("photo", "signature", "card"):  # visible seulement pour un utilisateur autorisé à voir ce membre
         m = Member.query.filter_by(photo_file_id=f.id).first()
+        if f.kind == "signature":
+            m = Member.query.filter_by(signature_file_id=f.id).first()
         if f.kind == "card":
             mc = MemberCard.query.filter_by(file_id=f.id).first()
             m = db.session.get(Member, mc.member_id) if mc else None
@@ -435,6 +476,40 @@ def members_photo(mid):
     return jsonify(member_dict(m))
 
 
+@bp.post("/members/<int:mid>/signature")
+@require("members.write")
+def members_signature(mid):
+    m = get_member_or_404(g.user, mid)
+    f = save_signature(request.files.get("file"), g.user)
+    db.session.add(f)
+    db.session.flush()
+    old = m.signature_file_id
+    m.signature_file_id = f.id
+    db.session.flush()
+    if old:  # l'ancienne signature n'est plus utilisée : on ne la garde pas
+        StoredFile.query.filter_by(id=old).delete(synchronize_session=False)
+    make_card(m, g.user, "nouvelle signature")
+    audit(g.user, "member_signature", "member", m.id, old={"signature": old}, new={"signature": f.id})
+    db.session.commit()
+    return jsonify(member_dict(m))
+
+
+@bp.delete("/members/<int:mid>/signature")
+@require("members.write")
+def members_signature_delete(mid):
+    m = get_member_or_404(g.user, mid)
+    old = m.signature_file_id
+    if not old:
+        raise ApiError("Ce membre n'a pas de signature enregistrée", 404)
+    m.signature_file_id = None
+    db.session.flush()
+    StoredFile.query.filter_by(id=old).delete(synchronize_session=False)
+    make_card(m, g.user, "signature retirée")
+    audit(g.user, "member_signature_delete", "member", m.id, old={"signature": old})
+    db.session.commit()
+    return jsonify(member_dict(m))
+
+
 @bp.get("/members/<int:mid>/card")
 @require("members.read")
 def members_card(mid):
@@ -529,6 +604,7 @@ def members_delete(mid):
     pay_ids = [p.id for p in Payment.query.filter_by(member_id=m.id)]
     card_files = [c.file_id for c in MemberCard.query.filter_by(member_id=m.id)]
     photo_id = m.photo_file_id
+    signature_id = m.signature_file_id
     q = PaymentAllocation.query
     if inst_ids:
         q.filter(PaymentAllocation.installment_id.in_(inst_ids)).delete(synchronize_session=False)
@@ -541,7 +617,7 @@ def members_delete(mid):
     number = m.number
     db.session.delete(m)
     db.session.flush()
-    files = [x for x in card_files + [photo_id] if x]
+    files = [x for x in card_files + [photo_id, signature_id] if x]
     if files:
         StoredFile.query.filter(StoredFile.id.in_(files)).delete(synchronize_session=False)
     # le compteur de numéros n'est jamais décrémenté : le numéro supprimé ne sera pas réattribué

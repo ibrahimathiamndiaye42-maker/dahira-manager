@@ -27,3 +27,11 @@
 **Enregistrer un versement** (trois chemins équivalents) : menu *Versements* > « Versement d'un membre » ; fiche du membre > « + Enregistrer un versement » ; page d'une caisse > onglet *Versements*. Tapez le nom ou le numéro du membre, choisissez la caisse, saisissez le montant, la **date et l'heure réelles du versement** (par défaut maintenant ; une date future est refusée), le mode et la référence. L'application ajoute l'utilisateur et l'horodatage d'enregistrement. Bouton *Reçu* pour imprimer ou envoyer le reçu PDF.
 
 **Contributions par secteur** : créez une caisse avec « Qui verse ? — Les secteurs ». Exemple : 5 000 FCFA par semaine et par secteur pendant 8 semaines → 40 000 FCFA attendus par secteur ; sans montant, les contributions sont libres. Enregistrez chaque versement dans *Versements* > « Contribution d'un secteur » (ou l'onglet *Contributions des secteurs* de la caisse) : secteur, période (semaine/mois, automatique ou choisie), montant, date et heure, personne qui a remis l'argent. L'onglet *Secteurs* montre pour chaque secteur le total, le reste, et — en cliquant — le détail période par période. Pour un secteur qui doit un autre total : *Modifier le total*.
+
+## Nouveautés V4
+**Signature du membre sur la carte** : sur la fiche du membre, *Importer la signature* (ou à la création du membre). Faites signer le membre à l'encre foncée sur une feuille blanche, bien éclairée, puis photographiez-la ou scannez-la (JPG ou PNG, 4 Mo maximum). Le fond blanc est retiré automatiquement et la signature est imprimée dans le cadre « Signature du titulaire » au verso de la carte, qui est régénérée tout de suite. *Remplacer* ou *Retirer la signature* fonctionnent de la même façon. Ces actions demandent la permission « membres : modifier » (administrateur par défaut).
+
+**Installer l'application** : bouton *Installer l'application* dans le menu (et sur la page de connexion).
+- Android, PC (Chrome ou Edge) : touchez le bouton puis *Installer*.
+- iPhone / iPad : ouvrir le site dans **Safari**, *Partager* puis *Sur l'écran d'accueil*.
+- Une connexion Internet reste nécessaire pour consulter ou enregistrer des données (elles ne sont jamais stockées hors ligne, pour des raisons de confidentialité).

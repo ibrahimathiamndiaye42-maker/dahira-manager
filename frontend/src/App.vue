@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { session, logout, can, logoUrl } from './api'
+import InstallButton from './components/InstallButton.vue'
 
 const router = useRouter(); const route = useRoute(); const open = ref(false)
 const links = computed(() => [
@@ -25,7 +26,8 @@ function out() { logout(); router.push('/login') }
         <span>{{ session.settings.association_name || 'Dahira Manager' }}</span>
       </div>
       <router-link v-for="l in links" :key="l[0]" :to="l[0]" :class="{ active: route.path === l[0] || (l[0] !== '/' && route.path.startsWith(l[0])) }">{{ l[1] }}</router-link>
-      <div class="who">{{ session.user.full_name }}<br /><small>{{ session.user.role.replace('accountant_men', 'Comptable hommes').replace('accountant_women', 'Comptable femmes').replace('admin', 'Administrateur') }}</small>
+      <InstallButton style="margin-top:auto;padding:0 .6rem" />
+      <div class="who" style="margin-top:.4rem">{{ session.user.full_name }}<br /><small>{{ session.user.role.replace('accountant_men', 'Comptable hommes').replace('accountant_women', 'Comptable femmes').replace('admin', 'Administrateur') }}</small>
         <button class="btn light" @click.stop="out">Déconnexion</button></div>
     </nav>
     <main class="content"><router-view /></main>

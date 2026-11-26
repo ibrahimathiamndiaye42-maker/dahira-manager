@@ -35,3 +35,9 @@ label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .2
   .layout { display: block; } .topbar { display: flex; align-items: center; gap: .8rem; background: var(--primary-d); color: #fff; padding: .7rem 1rem; position: sticky; top: 0; z-index: 20; } .topbar .icon { background: none; border: 0; color: #fff; font-size: 1.4rem; }
   .sidebar { position: fixed; left: -260px; top: 0; z-index: 40; width: 250px; transition: left .2s; } .sidebar.open { left: 0; box-shadow: 0 0 0 100vmax rgba(0,0,0,.4); } .content { padding: 1rem; }
 }
+
+.sigbox { width: 200px; height: 80px; object-fit: contain; border-radius: 8px; border: 1px dashed var(--line); background: #fff; display: grid; place-items: center; color: var(--muted); font-size: .8rem; }
+.install { margin: .6rem 0 0; } .install .btn { width: 100%; }
+.install-help { margin-top: .5rem; font-size: .78rem; line-height: 1.35; padding: .55rem .7rem; border-radius: 8px; background: rgba(255,255,255,.12); color: #e8f1ed; }
+.login .install-help { background: #eef3f1; color: var(--text); }
+@media (display-mode: standalone) { .install { display: none; } }
