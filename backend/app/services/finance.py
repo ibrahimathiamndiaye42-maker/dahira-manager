@@ -199,6 +199,11 @@ def member_statement(fund, member):
                      "expected": i.expected_amount, "paid": p, "remaining": i.expected_amount - p,
                      "status": status_of(i.expected_amount, p, i.due_date), "payments": by_inst.get(i.id, [])})
     pays = Payment.query.filter_by(fund_id=fund.id, member_id=member.id).order_by(Payment.paid_at).all()
+    ledger, cum = [], ZERO  # historique chronologique : cumul versé et reste à verser après chaque versement actif
+    for p in pays:
+        if p.status == "active":
+            cum += p.amount
+        ledger.append((cum, te - cum) if p.status == "active" else (None, None))
     reference, pace = [], None
     if fund.mode == "flexible" and te:
         from ..utils import local
@@ -217,7 +222,8 @@ def member_statement(fund, member):
             "rows": rows, "total_expected": te, "total_paid": tp, "remaining": te - tp,
             "rate": round(float(tp / te * 100), 1) if te else 0.0,
             "payments": [{"id": p.id, "amount": p.amount, "paid_at": p.paid_at, "method": p.method,
-                          "reference": p.reference, "status": p.status, "comment": p.comment} for p in pays]}
+                          "reference": p.reference, "status": p.status, "comment": p.comment,
+                          "cumul": lg[0], "remaining_after": lg[1]} for p, lg in zip(pays, ledger)]}
 
 
 def _sum(q):
@@ -284,7 +290,7 @@ def _sector_status(total, paid, due, today):
     return "unpaid" if due < today else "pending"
 
 
-def sector_statement(fund, sector, today=None):
+def sector_statement(fund, sector, today=None, flows=True):
     from ..utils import local
     today = today or date.today()
     dates = schedule(fund)
@@ -301,13 +307,27 @@ def sector_statement(fund, sector, today=None):
         reference.append({"label": label, "date": d, "target": target, "paid_period": in_period, "paid": cum,
                           "gap": cum - target, "reached": d <= today})
     labels = {d: label for d, label, _ in dates}
+    ledger, cum = [], ZERO  # cumul versé et reste à verser après chaque contribution active
+    for p in pays:
+        if p.status == "active":
+            cum += p.amount
+            ledger.append((cum, max(total - cum, ZERO) if total else None))
+        else:
+            ledger.append((None, None))
+    # dépenses faites pour ce secteur (visibles seulement si l'utilisateur a accès aux dépenses de la caisse)
+    exps = (Expense.query.filter_by(fund_id=fund.id, sector_id=sector.id).order_by(Expense.spent_at).all() if flows else [])
+    exp_total = sum((e.amount for e in exps if e.status == "active"), ZERO)
     return {"sector": {"id": sector.id, "name": sector.name}, "total_expected": total, "total_paid": paid,
+            "expenses": [{"id": e.id, "amount": e.amount, "spent_at": e.spent_at, "reason": e.reason,
+                          "responsible": e.responsible, "status": e.status} for e in exps],
+            "expenses_total": exp_total, "balance": (paid - exp_total) if flows else None,
             "remaining": max(total - paid, ZERO), "rate": round(float(paid / total * 100), 1) if total else 0.0,
             "status": _sector_status(total, paid, dates[-1][0], today), "reference": reference,
             "payments": [{"id": p.id, "amount": p.amount, "paid_at": p.paid_at, "created_at": p.created_at,
                           "period_date": p.period_date, "period_label": labels.get(p.period_date, ""),
                           "payer_name": p.payer_name, "method": p.method, "reference": p.reference,
-                          "status": p.status} for p in pays]}
+                          "status": p.status, "cumul": lg[0], "remaining_after": lg[1]}
+                         for p, lg in zip(pays, ledger)]}
 
 
 def _attach_flows(st, fund):

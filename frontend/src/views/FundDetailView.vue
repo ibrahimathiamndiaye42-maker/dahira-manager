@@ -9,8 +9,13 @@ const id = Number(useRoute().params.id)
 const fund = ref(null); const members = ref([]); const payments = ref([]); const expenses = ref([]); const transfers = ref([]); const tab = ref('members'); const spays = ref([]); const sectorRows = ref([]); const openSec = ref(null)
 const error = ref(''); const ok = ref(''); const filters = reactive({ status: '', sex: '' })
 const pay = reactive({ member_id: '', amount: '', method: '', reference: '', comment: '' })
-const exp = reactive({ amount: '', reason: '', responsible: '' }); const tr = reactive({ amount: '', beneficiary: '', reason: '' }); const jus = reactive({ tid: null, kind: 'expense', amount: '', reason: '' })
+const exp = reactive({ amount: '', reason: '', responsible: '', sector_id: '' }); const tr = reactive({ amount: '', beneficiary: '', reason: '' }); const jus = reactive({ tid: null, kind: 'expense', amount: '', reason: '' })
 const hidden = computed(() => fund.value?.stats.flows_hidden)
+const secFilter = ref('') // filtre « secteur » des onglets Contributions et Dépenses (caisses par secteur)
+const spaysShown = computed(() => (secFilter.value ? spays.value.filter((p) => p.sector_id === Number(secFilter.value)) : spays.value))
+const spaysTotal = computed(() => spaysShown.value.filter((p) => p.status === 'active').reduce((s, p) => s + Number(p.amount), 0))
+const expensesShown = computed(() => (secFilter.value ? expenses.value.filter((e) => e.sector_id === Number(secFilter.value)) : expenses.value))
+const expensesTotal = computed(() => expensesShown.value.filter((e) => e.status === 'active').reduce((s, e) => s + Number(e.amount), 0))
 async function load() {
   try {
     fund.value = await api.get('/funds/' + id)
@@ -78,14 +83,28 @@ const memberName = (mid) => members.value.find((m) => m.id === mid)
     <div class="tabs"><button v-for="t in [...(fund.scope === 'sectors' ? [['sectors', 'Secteurs'], ['pay', 'Contributions des secteurs']] : [['members', 'Membres et échéances'], ['pay', 'Versements']]), ...(hidden ? [] : [['exp', 'Dépenses'], ['tr', 'Retraits / fonds confiés']])]" :key="t[0]" :class="{ on: tab === t[0] }" @click="tab = t[0]">{{ t[1] }}</button></div>
 
     <template v-if="tab === 'sectors' && fund.scope === 'sectors'">
-      <div class="table-wrap"><table><thead><tr><th>Secteur</th><th class="num">Attendu</th><th class="num">Versé</th><th class="num">Reste</th><th>Statut</th><th>Réalisation</th><th></th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>Secteur</th><th class="num">Attendu</th><th class="num">Versé</th><th class="num">Reste</th><th v-if="!hidden" class="num">Dépenses</th><th v-if="!hidden" class="num">Solde</th><th>Statut</th><th>Réalisation</th><th></th></tr></thead>
         <tbody><template v-for="r in sectorRows" :key="r.sector.id">
-          <tr class="clickable" @click="openSec = openSec === r.sector.id ? null : r.sector.id"><td><b>{{ r.sector.name }}</b></td><td class="num">{{ r.total_expected ? money(r.total_expected) : '—' }}</td><td class="num">{{ money(r.total_paid) }}</td><td class="num">{{ r.total_expected ? money(r.remaining) : '—' }}</td><td><Badge :status="r.status" /></td><td>{{ r.total_expected ? r.rate + ' %' : '' }}</td>
+          <tr class="clickable" @click="openSec = openSec === r.sector.id ? null : r.sector.id"><td><b>{{ r.sector.name }}</b></td><td class="num">{{ r.total_expected ? money(r.total_expected) : '—' }}</td><td class="num">{{ money(r.total_paid) }}</td><td class="num">{{ r.total_expected ? money(r.remaining) : '—' }}</td><td v-if="!hidden" class="num">{{ money(r.expenses_total) }}</td><td v-if="!hidden" class="num">{{ money(r.balance) }}</td><td><Badge :status="r.status" /></td><td>{{ r.total_expected ? r.rate + ' %' : '' }}</td>
             <td @click.stop><button v-if="can('funds.write')" class="btn sm light" @click="setSectorTotal(r)">Modifier le total</button></td></tr>
-          <tr v-if="openSec === r.sector.id"><td colspan="7" style="background:#fafcfb">
+          <tr v-if="openSec === r.sector.id"><td :colspan="hidden ? 7 : 9" style="background:#fafcfb">
+            <p style="margin:.2rem 0 .6rem"><b>{{ r.sector.name }}</b> — versé : <b>{{ money(r.total_paid) }}</b><template v-if="r.total_expected"> sur {{ money(r.total_expected) }} (reliquat : <b>{{ money(r.remaining) }}</b>)</template>
+              <template v-if="!hidden"> · dépenses du secteur : <b>{{ money(r.expenses_total) }}</b> · solde : <b>{{ money(r.balance) }}</b></template></p>
+            <h3 style="margin:.4rem 0 .3rem;font-size:.95rem">Historique période par période</h3>
             <table><thead><tr><th>Période</th><th class="num">Objectif cumulé</th><th class="num">Versé dans la période</th><th class="num">Cumul versé</th><th class="num">Écart</th></tr></thead>
-              <tbody><tr v-for="x in r.reference" :key="x.date" :style="{ opacity: x.reached ? 1 : .5 }"><td>{{ x.label }}</td><td class="num">{{ r.total_expected ? money(x.target) : '—' }}</td><td class="num">{{ money(x.paid_period) }}</td><td class="num">{{ money(x.paid) }}</td><td class="num">{{ r.total_expected ? sign(x.gap) : '' }}</td></tr></tbody></table></td></tr></template>
-          <tr v-if="!sectorRows.length"><td colspan="7" class="muted">Aucun secteur concerné.</td></tr></tbody></table></div>
+              <tbody><tr v-for="x in r.reference" :key="x.date" :style="{ opacity: x.reached ? 1 : .5 }"><td>{{ x.label }}</td><td class="num">{{ r.total_expected ? money(x.target) : '—' }}</td><td class="num">{{ money(x.paid_period) }}</td><td class="num">{{ money(x.paid) }}</td><td class="num">{{ r.total_expected ? sign(x.gap) : '' }}</td></tr></tbody></table>
+            <h3 style="margin:.9rem 0 .3rem;font-size:.95rem">Contributions du secteur (date et heure)</h3>
+            <table><thead><tr><th>Date et heure</th><th>Période</th><th class="num">Montant</th><th class="num">Cumul versé</th><th class="num">Reste à verser</th><th>Remis par</th><th>Statut</th></tr></thead>
+              <tbody><tr v-for="p in r.payments" :key="p.id" :class="{ cancelled: p.status === 'cancelled' }"><td>{{ dateTime(p.paid_at) }}</td><td>{{ p.period_label }}</td><td class="num">{{ money(p.amount) }}</td><td class="num">{{ p.cumul != null ? money(p.cumul) : '—' }}</td><td class="num">{{ p.remaining_after != null ? money(p.remaining_after) : '—' }}</td><td>{{ p.payer_name }}</td><td><Badge :status="p.status" /></td></tr>
+                <tr v-if="!r.payments.length"><td colspan="7" class="muted">Aucune contribution.</td></tr></tbody></table>
+            <template v-if="!hidden">
+              <h3 style="margin:.9rem 0 .3rem;font-size:.95rem">Dépenses faites pour ce secteur</h3>
+              <table><thead><tr><th>Date</th><th>Motif</th><th>Responsable</th><th class="num">Montant</th><th>Statut</th></tr></thead>
+                <tbody><tr v-for="e in r.expenses" :key="e.id" :class="{ cancelled: e.status === 'cancelled' }"><td>{{ dateTime(e.spent_at) }}</td><td>{{ e.reason }}</td><td>{{ e.responsible }}</td><td class="num">{{ money(e.amount) }}</td><td><Badge :status="e.status" /></td></tr>
+                  <tr v-if="!r.expenses.length"><td colspan="5" class="muted">Aucune dépense rattachée à ce secteur.</td></tr></tbody></table>
+            </template>
+            <button v-if="can('reports.read')" class="btn sm" style="margin-top:.6rem" @click="dl(`/reports/sector/${r.sector.id}?fund_id=${id}`)">Relevé PDF du secteur</button></td></tr></template>
+          <tr v-if="!sectorRows.length"><td :colspan="hidden ? 7 : 9" class="muted">Aucun secteur concerné.</td></tr></tbody></table></div>
     </template>
 
     <template v-if="tab === 'members' && fund.scope !== 'sectors'">
@@ -99,14 +118,16 @@ const memberName = (mid) => members.value.find((m) => m.id === mid)
 
     <template v-if="tab === 'pay' && fund.scope === 'sectors'">
       <SectorPaymentForm v-if="can('payments.write')" :fund="fund" @saved="load" />
+      <div class="row"><div><label>Filtrer par secteur</label><select v-model="secFilter"><option value="">Tous les secteurs</option><option v-for="r in sectorRows" :key="r.sector.id" :value="r.sector.id">{{ r.sector.name }}</option></select></div></div>
       <div class="table-wrap"><table><thead><tr><th>Date et heure du versement</th><th>Secteur</th><th>Période</th><th class="num">Montant</th><th>Remis par</th><th>Enregistré par</th><th>Statut</th><th></th></tr></thead>
-        <tbody><tr v-for="p in spays" :key="p.id" :class="{ cancelled: p.status === 'cancelled' }"><td>{{ dateTime(p.paid_at) }}</td><td>{{ p.sector_name }}</td><td>{{ date(p.period_date) }}</td><td class="num">{{ money(p.amount) }}</td><td>{{ p.payer_name }}</td>
+        <tbody><tr v-for="p in spaysShown" :key="p.id" :class="{ cancelled: p.status === 'cancelled' }"><td>{{ dateTime(p.paid_at) }}</td><td>{{ p.sector_name }}</td><td>{{ date(p.period_date) }}</td><td class="num">{{ money(p.amount) }}</td><td>{{ p.payer_name }}</td>
           <td>{{ p.created_by_name }}<br /><small class="muted">{{ dateTimeSec(p.created_at) }}</small></td>
           <td><Badge :status="p.status" /><div v-if="p.cancel_reason"><small>{{ p.cancel_reason }}</small></div></td>
           <td><button class="btn sm light" @click="dl(`/sector-payments/${p.id}/receipt`)">Reçu</button>
             <button v-if="p.status === 'active' && can('payments.cancel')" class="btn sm danger" style="margin-left:.3rem" @click="cancel('sector-payments', p)">Annuler</button>
             <button v-if="can('records.delete')" class="btn sm light" style="margin-left:.3rem" @click="remove('/sector-payments/' + p.id, 'cette contribution de ' + money(p.amount))">Supprimer</button></td></tr>
-          <tr v-if="!spays.length"><td colspan="8" class="muted">Aucune contribution enregistrée.</td></tr></tbody></table></div>
+          <tr v-if="!spaysShown.length"><td colspan="8" class="muted">Aucune contribution enregistrée.</td></tr>
+          <tr v-else style="font-weight:700"><td colspan="3">Total des contributions valides affichées</td><td class="num">{{ money(spaysTotal) }}</td><td colspan="4"></td></tr></tbody></table></div>
     </template>
 
     <template v-if="tab === 'pay' && fund.scope !== 'sectors'">
@@ -122,14 +143,18 @@ const memberName = (mid) => members.value.find((m) => m.id === mid)
 
     <template v-if="tab === 'exp' && !hidden">
       <div v-if="can('expenses.write')" class="card"><h2 style="margin-top:0">Nouvelle dépense définitive</h2>
-        <div class="row"><div><label>Montant *</label><input type="number" min="1" v-model="exp.amount" /></div><div><label>Motif *</label><input v-model="exp.reason" /></div><div><label>Responsable</label><input v-model="exp.responsible" /></div><button class="btn" @click="addExp">Enregistrer</button></div></div>
-      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Motif</th><th>Responsable</th><th class="num">Montant</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead>
-        <tbody><tr v-for="e in expenses" :key="e.id" :class="{ cancelled: e.status === 'cancelled' }"><td>{{ dateTime(e.spent_at) }}</td><td>{{ e.reason }}</td><td>{{ e.responsible }}</td><td class="num">{{ money(e.amount) }}</td>
+        <div class="row"><div><label>Montant *</label><input type="number" min="1" v-model="exp.amount" /></div><div><label>Motif *</label><input v-model="exp.reason" /></div><div><label>Responsable</label><input v-model="exp.responsible" /></div>
+          <div v-if="fund.scope === 'sectors'"><label>Secteur concerné (facultatif)</label><select v-model="exp.sector_id"><option value="">Caisse (général)</option><option v-for="r in sectorRows" :key="r.sector.id" :value="r.sector.id">{{ r.sector.name }}</option></select></div>
+          <button class="btn" @click="addExp">Enregistrer</button></div></div>
+      <div v-if="fund.scope === 'sectors'" class="row"><div><label>Filtrer par secteur</label><select v-model="secFilter"><option value="">Tous les secteurs</option><option v-for="r in sectorRows" :key="r.sector.id" :value="r.sector.id">{{ r.sector.name }}</option></select></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Date</th><th v-if="fund.scope === 'sectors'">Secteur</th><th>Motif</th><th>Responsable</th><th class="num">Montant</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead>
+        <tbody><tr v-for="e in expensesShown" :key="e.id" :class="{ cancelled: e.status === 'cancelled' }"><td>{{ dateTime(e.spent_at) }}</td><td v-if="fund.scope === 'sectors'">{{ e.sector_name || 'Général' }}</td><td>{{ e.reason }}</td><td>{{ e.responsible }}</td><td class="num">{{ money(e.amount) }}</td>
           <td><template v-if="e.receipt_file_id"><button class="btn sm light" @click="showFile(e.receipt_file_id)">Voir</button> <button v-if="can('records.delete')" class="btn sm light" @click="remove(`/expenses/${e.id}/receipt`, 'ce justificatif')">✕</button></template>
             <label v-else-if="can('expenses.write')" class="btn sm light" style="margin:0">Ajouter<input type="file" accept="image/png,image/jpeg,application/pdf" hidden @change="upload($event, e)" /></label></td>
           <td><Badge :status="e.status" /></td>
           <td><button v-if="e.status === 'active' && can('expenses.write')" class="btn sm danger" @click="cancel('expenses', e)">Annuler</button>
-            <button v-if="can('records.delete')" class="btn sm light" style="margin-left:.3rem" @click="remove('/expenses/' + e.id, 'cette dépense de ' + money(e.amount))">Supprimer</button></td></tr></tbody></table></div>
+            <button v-if="can('records.delete')" class="btn sm light" style="margin-left:.3rem" @click="remove('/expenses/' + e.id, 'cette dépense de ' + money(e.amount))">Supprimer</button></td></tr>
+          <tr v-if="expensesShown.length" style="font-weight:700"><td :colspan="fund.scope === 'sectors' ? 4 : 3">Total des dépenses valides affichées</td><td class="num">{{ money(expensesTotal) }}</td><td colspan="3"></td></tr></tbody></table></div>
     </template>
 
     <template v-if="tab === 'tr' && !hidden">

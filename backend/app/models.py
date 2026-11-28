@@ -212,6 +212,7 @@ class Expense(db.Model):
     __tablename__ = "expenses"
     id = db.Column(db.Integer, primary_key=True)
     fund_id = db.Column(db.Integer, db.ForeignKey("funds.id"), nullable=False, index=True)
+    sector_id = db.Column(db.Integer, db.ForeignKey("sectors.id"))  # dépense faite pour un secteur (caisses par secteur), facultatif
     amount = db.Column(Money, nullable=False)
     reason = db.Column(db.String(250), nullable=False)
     spent_at = db.Column(db.DateTime, nullable=False)

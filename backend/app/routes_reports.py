@@ -79,23 +79,43 @@ def general_pdf(user, f, t, label):
 
 
 def sector_fund_pdf(user, fund, f, t, label, sector_id=None):
-    st = finance.fund_stats(fund, sector_id=sector_id, include_flows=flows_allowed(user, fund) and not sector_id)
-    rows_ind = [["Secteurs concernés", st["members_total"]], ["Montant attendu", fmt_money(st["expected"])],
-                ["Montant encaissé", fmt_money(st["collected"])], ["Reste à collecter", fmt_money(st["remaining"])],
-                ["Taux de réalisation", f"{st['rate']} %"]]
-    if "available" in st:
-        rows_ind += [["Dépenses directes", fmt_money(st["expenses_direct"])], ["Transferts (fonds confiés)", fmt_money(st["transfers"])],
-                     ["Fonds non justifiés", fmt_money(st["unjustified"])], ["Solde disponible", fmt_money(st["available"])]]
-    blocks = [("h", f"Caisse par secteur : {fund.name}"), ("table", ["Indicateur", "Valeur"], rows_ind, {"weights": [3, 2]})]
-    stmts = []
+    flows = flows_allowed(user, fund)
+    st = finance.fund_stats(fund, sector_id=sector_id, include_flows=flows and not sector_id)
     q = db.session.query(Sector).join(FundSector, FundSector.sector_id == Sector.id).filter(FundSector.fund_id == fund.id)
     if sector_id:
         q = q.filter(Sector.id == sector_id)
-    for s in q.order_by(Sector.name):
-        stmts.append(finance.sector_statement(fund, s))
-    blocks += [("h", "Situation par secteur"), ("table", ["Secteur", "Attendu", "Versé", "Reste", "Taux", "Statut"],
-               [[x["sector"]["name"], fmt_money(x["total_expected"]), fmt_money(x["total_paid"]), fmt_money(x["remaining"]),
-                 f"{x['rate']} %", STATUS_FR[x["status"]]] for x in stmts], {"weights": [2.4, 1.4, 1.4, 1.4, 1, 1.6]})]
+    stmts = [finance.sector_statement(fund, s, flows=flows) for s in q.order_by(Sector.name)]
+    if sector_id and stmts:  # relevé d'UN secteur : sa situation, ses dépenses et son solde
+        x = stmts[0]
+        rows_ind = [["Secteur", x["sector"]["name"]], ["Montant attendu", fmt_money(x["total_expected"]) if x["total_expected"] else "Contribution libre"],
+                    ["Total versé depuis le début", fmt_money(x["total_paid"])],
+                    ["Reste à verser (reliquat)", fmt_money(x["remaining"]) if x["total_expected"] else "-"],
+                    ["Taux de réalisation", f"{x['rate']} %" if x["total_expected"] else "-"]]
+        if flows:
+            rows_ind += [["Dépenses faites pour ce secteur", fmt_money(x["expenses_total"])],
+                         ["Solde du secteur (versé − dépenses)", fmt_money(x["balance"])]]
+    else:
+        rows_ind = [["Secteurs concernés", st["members_total"]], ["Montant attendu", fmt_money(st["expected"])],
+                    ["Montant encaissé", fmt_money(st["collected"])], ["Reste à collecter", fmt_money(st["remaining"])],
+                    ["Taux de réalisation", f"{st['rate']} %"]]
+        if "available" in st:
+            rows_ind += [["Dépenses directes", fmt_money(st["expenses_direct"])], ["Transferts (fonds confiés)", fmt_money(st["transfers"])],
+                         ["Fonds non justifiés", fmt_money(st["unjustified"])], ["Solde disponible", fmt_money(st["available"])]]
+    blocks = [("h", f"Caisse par secteur : {fund.name}"), ("table", ["Indicateur", "Valeur"], rows_ind, {"weights": [3, 2]})]
+    if not sector_id:
+        blocks += [("h", "Situation par secteur"), ("table", ["Secteur", "Attendu", "Versé", "Reste", "Taux", "Statut"],
+                   [[x["sector"]["name"], fmt_money(x["total_expected"]), fmt_money(x["total_paid"]), fmt_money(x["remaining"]),
+                     f"{x['rate']} %", STATUS_FR[x["status"]]] for x in stmts], {"weights": [2.4, 1.4, 1.4, 1.4, 1, 1.6]})]
+    elif stmts:  # historique mois par mois du secteur
+        x = stmts[0]
+        blocks += [("h", "Historique mois par mois" if fund.frequency == "monthly" else "Historique période par période"),
+                   ("table", ["Période", "Date", "Objectif cumulé", "Versé dans la période", "Cumul versé", "Écart"],
+                    [[r["label"], fmt_date(r["date"]), fmt_money(r["target"]) if x["total_expected"] else "-", fmt_money(r["paid_period"]),
+                      fmt_money(r["paid"]), ((("+" if r["gap"] >= 0 else "−") + fmt_money(abs(r["gap"]))) if x["total_expected"] else "-")]
+                     for r in x["reference"]],
+                    {"weights": [1.6, 1.2, 1.4, 1.5, 1.4, 1.2],
+                     "total": ["TOTAL", "", fmt_money(x["total_expected"]) if x["total_expected"] else "-",
+                               fmt_money(sum((r["paid_period"] for r in x["reference"]), 0)), fmt_money(x["total_paid"]), ""]})]
     names = {u.id: u.full_name for u in User.query}
     sectors = {s.id: s.name for s in Sector.query}
     pq = SectorPayment.query.filter_by(fund_id=fund.id, status="active")
@@ -106,16 +126,35 @@ def sector_fund_pdf(user, fund, f, t, label, sector_id=None):
     if t:
         pq = pq.filter(SectorPayment.paid_at <= t)
     labels = {d: lb for d, lb, _ in finance.schedule(fund)}
-    blocks += [("h", "Contributions des secteurs (date et heure précises)"),
-               ("table", ["Date et heure", "Secteur", "Période", "Montant", "Remis par", "Enregistré par"],
-                [[fmt_dt(p.paid_at), sectors.get(p.sector_id), labels.get(p.period_date, ""), fmt_money(p.amount),
-                  p.payer_name or "", f"{names.get(p.created_by, '')} le {fmt_dt(p.created_at)}"] for p in pq.order_by(SectorPayment.paid_at)],
-                {"weights": [1.5, 1.6, 1.4, 1.2, 1.4, 2.2]})]
-    if flows_allowed(user, fund) and not sector_id:
+    plist = pq.order_by(SectorPayment.paid_at).all()
+    if sector_id and stmts:  # avec le cumul versé et le reste à verser après chaque contribution
+        led = {p["id"]: p for p in stmts[0]["payments"]}
+        blocks += [("h", "Contributions du secteur (date et heure précises)"),
+                   ("table", ["Date et heure", "Période", "Montant", "Cumul versé", "Reste à verser", "Remis par", "Enregistré par"],
+                    [[fmt_dt(p.paid_at), labels.get(p.period_date, ""), fmt_money(p.amount), fmt_money(led[p.id]["cumul"]),
+                      fmt_money(led[p.id]["remaining_after"]) if led[p.id]["remaining_after"] is not None else "-",
+                      p.payer_name or "", f"{names.get(p.created_by, '')} le {fmt_dt(p.created_at)}"] for p in plist],
+                    {"weights": [1.5, 1.3, 1.1, 1.2, 1.2, 1.3, 2.1],
+                     "total": ["TOTAL", "", fmt_money(sum((p.amount for p in plist), 0)), "", "", "", ""]})]
+    else:
+        blocks += [("h", "Contributions des secteurs (date et heure précises)"),
+                   ("table", ["Date et heure", "Secteur", "Période", "Montant", "Remis par", "Enregistré par"],
+                    [[fmt_dt(p.paid_at), sectors.get(p.sector_id), labels.get(p.period_date, ""), fmt_money(p.amount),
+                      p.payer_name or "", f"{names.get(p.created_by, '')} le {fmt_dt(p.created_at)}"] for p in plist],
+                    {"weights": [1.5, 1.6, 1.4, 1.2, 1.4, 2.2]})]
+    if flows and sector_id and stmts:
+        ex = [e for e in stmts[0]["expenses"] if e["status"] == "active"
+              and (not f or e["spent_at"] >= f) and (not t or e["spent_at"] <= t)]
+        blocks += [("h", "Dépenses faites pour ce secteur"),
+                   ("table", ["Date", "Motif", "Responsable", "Montant"],
+                    [[fmt_dt(e["spent_at"]), e["reason"], e["responsible"] or "", fmt_money(e["amount"])] for e in ex],
+                    {"weights": [1.6, 3, 1.8, 1.3], "total": ["TOTAL", "", "", fmt_money(sum((e["amount"] for e in ex), 0))]})]
+    elif flows:
         ex = Expense.query.filter_by(fund_id=fund.id, status="active").order_by(Expense.spent_at).all()
         tr = FundTransfer.query.filter_by(fund_id=fund.id, status="active").order_by(FundTransfer.transferred_at).all()
-        blocks += [("h", "Dépenses"), ("table", ["Date", "Motif", "Responsable", "Montant"],
-                                       [[fmt_dt(e.spent_at), e.reason, e.responsible or "", fmt_money(e.amount)] for e in ex]),
+        blocks += [("h", "Dépenses"), ("table", ["Date", "Secteur", "Motif", "Responsable", "Montant"],
+                                       [[fmt_dt(e.spent_at), sectors.get(e.sector_id, "Caisse (général)"), e.reason, e.responsible or "", fmt_money(e.amount)] for e in ex],
+                                       {"weights": [1.5, 1.6, 2.6, 1.6, 1.2]}),
                    ("h", "Retraits / transferts"), ("table", ["Date", "Bénéficiaire", "Motif", "Montant"],
                                                     [[fmt_dt(x.transferred_at), x.beneficiary, x.reason, fmt_money(x.amount)] for x in tr])]
     title = "Rapport par secteur" if sector_id else "Rapport de caisse"
@@ -208,12 +247,26 @@ def report_member(mid, fid):
     s = finance.member_statement(fund, m)
     blocks = [("h", "Identité"), ("table", ["N° membre", "Nom et prénom", "Secteur", "Catégorie"],
                                   [[m.number, f"{m.last_name} {m.first_name}", m.sector.name if m.sector else "-", "Homme" if m.sex == "H" else "Femme"]]),
-              ("h", f"Caisse : {fund.name}"),
+              ("h", f"Synthèse — caisse : {fund.name}"),
+              ("table", ["Indicateur", "Valeur"],
+               [["Total à cotiser (objectif)", fmt_money(s["total_expected"])], ["Total versé depuis le début de la caisse", fmt_money(s["total_paid"])],
+                ["Reliquat (reste à verser)", fmt_money(s["remaining"])], ["Taux de réalisation", f"{s['rate']} %"]],
+               {"weights": [3, 2]}),
+              ("h", "Détail par échéance"),
               ("table", ["Échéance", "Date limite", "Attendu", "Payé", "Reste", "Statut", "Versements (date et heure)"],
                [[r["label"], fmt_date(r["due_date"]), fmt_money(r["expected"]), fmt_money(r["paid"]), fmt_money(r["remaining"]),
                  STATUS_FR[r["status"]], "<br/>".join(f"{fmt_dt(p['paid_at'])} : {fmt_money(p['amount'])}" for p in r["payments"])] for r in s["rows"]],
                {"weights": [1.4, 1.1, 1.1, 1.1, 1.1, 1.3, 2.6],
                 "total": ["TOTAL", "", fmt_money(s["total_expected"]), fmt_money(s["total_paid"]), fmt_money(s["remaining"]), f"{s['rate']} %", ""]})]
+    act = [p for p in s["payments"] if p["status"] == "active"]
+    ledger_blocks = [("h", "Historique chronologique des versements"),
+               ("table", ["Date et heure", "Montant versé", "Mode / référence", "Cumul versé", "Reste à verser"],
+                [[fmt_dt(p["paid_at"]), fmt_money(p["amount"]), " ".join(x for x in (p["method"], p["reference"]) if x) or "-",
+                  fmt_money(p["cumul"]), fmt_money(p["remaining_after"])] for p in act],
+                {"weights": [1.8, 1.4, 2, 1.4, 1.4],
+                 "total": ["TOTAL VERSÉ", fmt_money(s["total_paid"]), "", fmt_money(s["total_paid"]), fmt_money(s["remaining"])]})]
+    pos = next(i for i, b in enumerate(blocks) if b[0] == "h" and b[1] == "Détail par échéance")
+    blocks[pos:pos] = ledger_blocks  # l'historique chronologique vient avant le détail par échéance
     if s["mode"] == "flexible":
         blocks += [("p", "Cotisation à rythme libre : aucun versement n'est obligatoire à chaque période ; le membre cotise "
                          "progressivement jusqu'au total attendu. Le tableau ci-dessous est un repère indicatif."),
@@ -304,13 +357,15 @@ def _dataset(user, kind):
                              p.status, p.cancel_reason or ""])
     elif kind in ("expenses", "transfers"):
         M = Expense if kind == "expenses" else FundTransfer
-        head = ["ID", "Date", "Caisse", "Montant", "Motif", "Responsable/Bénéficiaire", "Statut"]
+        head = ["ID", "Date", "Caisse", "Montant", "Motif", "Responsable/Bénéficiaire", "Statut"] + (["Secteur"] if kind == "expenses" else [])
         rows = []
+        sec_names = {x.id: x.name for x in Sector.query}
         for e in M.query.order_by(M.id):
             fnd = db.session.get(Fund, e.fund_id)
             if fund_visible(user, fnd) and flows_allowed(user, fnd):
                 rows.append([e.id, fmt_dt(getattr(e, "spent_at", None) or e.transferred_at), fnd.name, e.amount, e.reason,
-                             getattr(e, "responsible", None) or getattr(e, "beneficiary", ""), e.status])
+                             getattr(e, "responsible", None) or getattr(e, "beneficiary", ""), e.status]
+                            + ([sec_names.get(e.sector_id, "")] if kind == "expenses" else []))
     else:
         raise ApiError("Type d'export inconnu", 404)
     return head, rows

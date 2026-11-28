@@ -7,7 +7,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from ..models import StoredFile, db, utcnow
 from ..utils import fmt_date, fmt_dt, get_settings
@@ -194,6 +194,7 @@ def build_report(title, period, blocks, landscape_mode=False):
     avail = size[0] - 30 * mm
     for b in blocks:
         if b[0] == "h":
+            story.append(CondPageBreak(38 * mm))  # évite un titre seul en bas de page, sans laisser de grand vide
             story.append(Paragraph(b[1], h2))
         elif b[0] == "p":
             story.append(Paragraph(b[1], body))

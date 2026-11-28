@@ -71,6 +71,14 @@ const sign = (n) => (n >= 0 ? '+' : '−') + money(Math.abs(n))
       <tbody><template v-for="f in funds" :key="f.fund_id">
         <tr class="clickable" @click="toggle(f)"><td><b>{{ f.name }}</b></td><td class="num">{{ money(f.total_expected) }}</td><td class="num">{{ money(f.total_paid) }}</td><td class="num">{{ money(f.remaining) }}</td><td>{{ f.rate }} %</td></tr>
         <tr v-if="open === f.fund_id && st"><td colspan="5" style="background:#fafcfb">
+          <p style="margin:.2rem 0 .6rem"><b>Total versé : {{ money(st.total_paid) }}</b> sur {{ money(st.total_expected) }} — <b>reliquat : {{ money(st.remaining) }}</b> ({{ st.rate }} %)</p>
+          <h3 style="margin:.4rem 0 .3rem;font-size:.95rem">Historique des versements</h3>
+          <table><thead><tr><th>Date et heure</th><th class="num">Montant</th><th>Mode / réf.</th><th class="num">Cumul versé</th><th class="num">Reste à verser</th></tr></thead>
+            <tbody><tr v-for="p in st.payments" :key="p.id" :class="{ cancelled: p.status === 'cancelled' }"><td>{{ dateTime(p.paid_at) }}</td><td class="num">{{ money(p.amount) }}</td>
+              <td>{{ p.method }} {{ p.reference }}<small v-if="p.status === 'cancelled'" class="muted"> (annulé)</small></td><td class="num">{{ p.cumul != null ? money(p.cumul) : '—' }}</td><td class="num">{{ p.remaining_after != null ? money(p.remaining_after) : '—' }}</td></tr>
+              <tr v-if="!st.payments.length"><td colspan="5" class="muted">Aucun versement pour le moment.</td></tr>
+              <tr v-else style="font-weight:700"><td>Total</td><td class="num">{{ money(st.total_paid) }}</td><td></td><td class="num">{{ money(st.total_paid) }}</td><td class="num">{{ money(st.remaining) }}</td></tr></tbody></table>
+          <h3 style="margin:.9rem 0 .3rem;font-size:.95rem">Détail par échéance</h3>
           <table><thead><tr><th>Échéance</th><th class="num">Attendu</th><th class="num">Payé</th><th class="num">Reste</th><th>Statut</th><th>Versements</th></tr></thead>
             <tbody><tr v-for="r in st.rows" :key="r.installment_id"><td>{{ r.label }}</td><td class="num">{{ money(r.expected) }}</td><td class="num">{{ money(r.paid) }}</td><td class="num">{{ money(r.remaining) }}</td><td><Badge :status="r.status" /></td>
               <td><div v-for="p in r.payments" :key="p.payment_id"><small>{{ dateTime(p.paid_at) }} — {{ money(p.amount) }}</small></div></td></tr></tbody></table>

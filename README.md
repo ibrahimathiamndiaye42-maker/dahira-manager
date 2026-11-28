@@ -10,6 +10,6 @@ rapports PDF, exports, archives, sauvegardes/restauration, journal d'audit, perm
 - **Docs** : `docs/ARCHITECTURE.md` (phase 1), `GUIDE_INSTALLATION.md`, `GUIDE_UTILISATION.md`, `GUIDE_MAINTENANCE.md`
 
 Démarrage rapide (Windows PowerShell) : voir `docs/GUIDE_INSTALLATION.md`, section 2.
-Tests backend : `cd backend ; pytest` (52 tests).
+Tests backend : `cd backend ; pytest` (58 tests).
 
-Version actuelle : V4 (voir `CHANGELOG.md`).
+Version actuelle : V4.1 (voir `CHANGELOG.md`).

@@ -1,5 +1,16 @@
 # Journal des versions
 
+## V4.1 — relevés par secteur et historique de versements d'un membre
+- **Dépenses par secteur** : à l'enregistrement d'une dépense d'une caisse par secteur, champ facultatif « Secteur concerné » (sans secteur = dépense générale de la caisse). Le secteur doit faire partie de la caisse. Colonne « Secteur », filtre par secteur et total dans l'onglet Dépenses ; colonne Secteur dans l'export Excel/CSV des dépenses.
+- **Relevé d'un secteur** (onglet Secteurs, clic sur le secteur) : situation (attendu, versé, reliquat), dépenses du secteur, **solde du secteur (versé − dépenses)**, historique période par période (mois par mois pour une caisse mensuelle), contributions datées avec **cumul versé et reste à verser après chaque contribution**, dépenses du secteur. Bouton « Relevé PDF du secteur ». Les colonnes Dépenses et Solde n'apparaissent que pour les utilisateurs autorisés à voir les dépenses de la caisse.
+- **PDF « Rapport par secteur »** complété : synthèse du secteur, tableau mois par mois (objectif cumulé, versé, cumul, écart), contributions avec cumul et reste, dépenses du secteur avec total.
+- **Filtre par secteur** et **total** dans l'onglet « Contributions des secteurs ».
+- **Historique des versements d'un membre** : recherche par nom, prénom ou numéro dans *Versements > Historique détaillé*, avec total des versements valides affichés. Quand la recherche ne trouve qu'un membre : total versé par caisse et bouton « Relevé PDF (avec reliquat) ».
+- **Fiche membre** : en ouvrant une caisse, total versé, reliquat, puis tableau chronologique (date, montant, mode, **cumul versé, reste à verser**) avant le détail par échéance.
+- **PDF « Relevé individuel »** : synthèse (objectif, total versé depuis le début, reliquat, taux) puis historique chronologique avec cumul, puis détail par échéance.
+- PDF : un titre de section n'est plus laissé seul en bas de page.
+- Base : migration `9a41c6e2b5d7` (1 colonne facultative ajoutée à `expenses`, aucune donnée modifiée). Tests : 58.
+
 ## V4 — signature du membre sur la carte + application installable
 - **Signature du membre en image** : sur la fiche (*Importer la signature* / *Remplacer* / *Retirer*) et à la création du membre. On importe une photo ou un scan de la signature (JPG/PNG, encre foncée sur papier blanc) : le fond clair est supprimé automatiquement, l'image est recadrée sur le tracé puis imprimée dans un cadre « Signature du titulaire » au verso de la carte. Sans signature importée, le cadre reste vide pour signer à la main. La carte est régénérée automatiquement (l'ancienne reste dans l'historique).
 - **Verso de carte revu** (modèle 3) : cadre de signature bien visible en bas à droite, statut sur la ligne du numéro, coordonnées de l'association sur une seule ligne en bas. Les anciennes cartes sont régénérées au nouveau modèle au prochain téléchargement.

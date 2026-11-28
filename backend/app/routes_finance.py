@@ -255,6 +255,10 @@ def payments_list():
             q = q.filter(col == int(a[k]))
     if a.get("status"):
         q = q.filter(Payment.status == a["status"])
+    if (a.get("q") or "").strip():  # recherche par nom, prénom ou numéro (chaque mot doit correspondre)
+        for w in a["q"].split():
+            like = f"%{w}%"
+            q = q.filter(db.or_(Member.last_name.ilike(like), Member.first_name.ilike(like), Member.number.ilike(like)))
     q = _range(q, Payment.paid_at)
     names, funds = _names(), {f.id: f for f in Fund.query}
     return jsonify([{**serialize(p), "member_name": f"{m.last_name} {m.first_name}", "member_number": m.number,
@@ -314,11 +318,11 @@ def payments_cancel(pid):
 @bp.get("/expenses")
 @require()
 def expenses_list():
-    out = []
+    out, sectors = [], {x.id: x.name for x in Sector.query}
     for e in Expense.query.order_by(Expense.spent_at.desc()).limit(500):
         f = db.session.get(Fund, e.fund_id)
         if fund_visible(g.user, f) and flows_allowed(g.user, f) and (not request.args.get("fund_id") or f.id == int(request.args["fund_id"])):
-            out.append({**serialize(e), "fund_name": f.name})
+            out.append({**serialize(e), "fund_name": f.name, "sector_name": sectors.get(e.sector_id)})
     return jsonify(out)
 
 
@@ -333,14 +337,18 @@ def expenses_create():
     if not reason:
         raise ApiError("Motif obligatoire")
     amount = D(d.get("amount"))
+    sector_id = int(d["sector_id"]) if d.get("sector_id") not in (None, "", 0, "0") else None
+    if sector_id:  # dépense rattachée à un secteur : uniquement pour une caisse par secteur, secteur concerné
+        if f.scope != "sectors" or not FundSector.query.filter_by(fund_id=f.id, sector_id=sector_id).first():
+            raise ApiError("Ce secteur n'est pas concerné par cette caisse")
     st = finance.fund_stats(f)
     if amount > st["available"]:
         raise ApiError(f"Solde insuffisant ({int(st['available'])} FCFA disponibles)")
-    e = Expense(fund_id=f.id, amount=amount, reason=reason, spent_at=to_utc(d.get("spent_at")),
+    e = Expense(fund_id=f.id, sector_id=sector_id, amount=amount, reason=reason, spent_at=to_utc(d.get("spent_at")),
                 responsible=d.get("responsible"), created_by=g.user.id)
     db.session.add(e)
     db.session.flush()
-    audit(g.user, "expense_create", "expense", e.id, new={"fund": f.id, "amount": amount, "reason": reason})
+    audit(g.user, "expense_create", "expense", e.id, new={"fund": f.id, "sector": sector_id, "amount": amount, "reason": reason})
     db.session.commit()
     return jsonify(serialize(e)), 201
 
@@ -545,13 +553,25 @@ def _sector_rows(f, only=None):
     q = (db.session.query(Sector).join(FundSector, FundSector.sector_id == Sector.id).filter(FundSector.fund_id == f.id))
     if only:
         q = q.filter(Sector.id == only)
-    return [finance.sector_statement(f, s) for s in q.order_by(Sector.name)]
+    flows = flows_allowed(g.user, f)
+    return [finance.sector_statement(f, s, flows=flows) for s in q.order_by(Sector.name)]
 
 
 @bp.get("/funds/<int:fid>/sectors")
 @require()
 def funds_sectors(fid):
     return jsonify(_sector_rows(_sector_fund(fid)))
+
+
+@bp.get("/funds/<int:fid>/sectors/<int:sid>/statement")
+@require()
+def funds_sector_statement(fid, sid):
+    """Relevé complet d'un secteur : mois par mois, contributions avec cumul, dépenses et solde du secteur."""
+    f = _sector_fund(fid)
+    rows = _sector_rows(f, only=sid)
+    if not rows:
+        raise ApiError("Secteur non concerné par cette caisse", 404)
+    return jsonify(rows[0])
 
 
 @bp.post("/funds/<int:fid>/sectors")

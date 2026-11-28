@@ -35,3 +35,11 @@
 - Android, PC (Chrome ou Edge) : touchez le bouton puis *Installer*.
 - iPhone / iPad : ouvrir le site dans **Safari**, *Partager* puis *Sur l'écran d'accueil*.
 - Une connexion Internet reste nécessaire pour consulter ou enregistrer des données (elles ne sont jamais stockées hors ligne, pour des raisons de confidentialité).
+
+## Nouveautés V4.1
+**Caisse par secteur — relevé d'un secteur** : ouvrez la caisse, onglet *Secteurs*, cliquez sur un secteur. Vous voyez : ce qu'il a versé et son reliquat, l'historique période par période (mois par mois pour une caisse mensuelle), chacune de ses contributions avec le cumul versé et le reste à verser après chaque contribution, et ses dépenses. *Relevé PDF du secteur* l'exporte.
+
+**Dépenses d'un secteur** : dans l'onglet *Dépenses*, choisissez le « Secteur concerné » (facultatif) en enregistrant la dépense. Le solde du secteur = ce qu'il a versé − ses dépenses. Les dépenses sans secteur restent des dépenses générales de la caisse.
+
+**Historique des versements d'un membre** : *Versements > Historique détaillé*, tapez un nom, un prénom ou un numéro dans « Rechercher un membre ». Le total des versements valides s'affiche en bas du tableau ; pour un seul membre, le total versé par caisse et le bouton *Relevé PDF (avec reliquat)* apparaissent. Sur la fiche du membre, cliquez sur une caisse : total versé, reliquat, et chaque versement avec son cumul. Le PDF « Relevé individuel » reprend la synthèse (objectif, total versé, reliquat) et l'historique chronologique.
+
