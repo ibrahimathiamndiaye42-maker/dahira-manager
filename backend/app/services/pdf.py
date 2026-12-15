@@ -1,4 +1,5 @@
 """Génération PDF (ReportLab) : cartes de membres et rapports, avec logo officiel."""
+from html import escape
 from io import BytesIO
 
 from reportlab.lib import colors
@@ -153,6 +154,15 @@ def money(n):
     return fmt_money(n)
 
 
+def _safe(x):
+    """Texte venant des données (noms, secteurs, motifs…) : on échappe &, < et > pour que ReportLab ne les prenne pas
+    pour du balisage, en conservant seulement <b>, </b> et <br/> que le code ajoute lui-même."""
+    t = escape(str(x), quote=False)
+    for tag in ("b", "/b", "br/"):
+        t = t.replace(f"&lt;{tag}&gt;", f"<{tag}>")
+    return t
+
+
 def build_report(title, period, blocks, landscape_mode=False):
     """blocks : ('h', texte) | ('p', texte) | ('table', entêtes, lignes, {'weights': [...], 'total': ligne})."""
     s = get_settings()
@@ -190,22 +200,22 @@ def build_report(title, period, blocks, landscape_mode=False):
     body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=9)
     cell = ParagraphStyle("c", parent=ss["BodyText"], fontSize=8, leading=10)
     cellb = ParagraphStyle("cb", parent=cell, fontName="Helvetica-Bold")
-    story = [Paragraph(title, h1), Paragraph(period, body), Spacer(1, 4 * mm)]
+    story = [Paragraph(_safe(title), h1), Paragraph(_safe(period), body), Spacer(1, 4 * mm)]
     avail = size[0] - 30 * mm
     for b in blocks:
         if b[0] == "h":
             story.append(CondPageBreak(38 * mm))  # évite un titre seul en bas de page, sans laisser de grand vide
-            story.append(Paragraph(b[1], h2))
+            story.append(Paragraph(_safe(b[1]), h2))
         elif b[0] == "p":
-            story.append(Paragraph(b[1], body))
+            story.append(Paragraph(_safe(b[1]), body))
         elif b[0] == "table":
             _, head, rows, opt = (b + ({},))[:4] if len(b) == 3 else b
             weights = opt.get("weights") or [1] * len(head)
             widths = [avail * w / sum(weights) for w in weights]
-            data = [[Paragraph(f"<b>{h}</b>", ParagraphStyle("th", parent=cell, textColor=colors.white)) for h in head]]
-            data += [[Paragraph(str(x), cell) for x in r] for r in rows]
+            data = [[Paragraph(f"<b>{_safe(h)}</b>", ParagraphStyle("th", parent=cell, textColor=colors.white)) for h in head]]
+            data += [[Paragraph(_safe(x), cell) for x in r] for r in rows]
             if opt.get("total"):
-                data.append([Paragraph(str(x), cellb) for x in opt["total"]])
+                data.append([Paragraph(_safe(x), cellb) for x in opt["total"]])
             t = Table(data, colWidths=widths, repeatRows=1)
             style = [("BACKGROUND", (0, 0), (-1, 0), prim), ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#C9D1CD")),
                      ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F4F6F5")])]

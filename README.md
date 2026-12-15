@@ -12,4 +12,4 @@ rapports PDF, exports, archives, sauvegardes/restauration, journal d'audit, perm
 Démarrage rapide (Windows PowerShell) : voir `docs/GUIDE_INSTALLATION.md`, section 2.
 Tests backend : `cd backend ; pytest` (58 tests).
 
-Version actuelle : V4.1 (voir `CHANGELOG.md`).
+Version actuelle : V4.2 (voir `CHANGELOG.md`).

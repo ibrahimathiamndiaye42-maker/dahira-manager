@@ -378,21 +378,31 @@ def latest_card(member, user):
     return db.session.get(StoredFile, c.file_id)
 
 
+def _norm(text):
+    """Minuscules sans accents : « Ibrâhima » = « ibrahima »."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(text or "").casefold()) if not unicodedata.combining(c))
+
+
 @bp.get("/members")
 @require("members.read")
 def members_list():
     q = members_query(g.user)
     a = request.args
-    if a.get("q"):
-        like = f"%{a['q'].strip()}%"
-        q = q.filter(db.or_(Member.last_name.ilike(like), Member.first_name.ilike(like), Member.number.ilike(like)))
     if a.get("sector_id"):
         q = q.filter(Member.sector_id == int(a["sector_id"]))
     if a.get("sex") in ("H", "F"):
         q = q.filter(Member.sex == a["sex"])
     if a.get("is_active") in ("true", "false"):
         q = q.filter(Member.is_active.is_(a["is_active"] == "true"))
-    return jsonify([member_dict(m) for m in q.order_by(Member.last_name, Member.first_name).limit(1000)])
+    q = q.order_by(Member.last_name, Member.first_name)
+    words = _norm(a.get("q", "")).split()
+    if words:
+        # Recherche tolérante : tous les mots saisis doivent se trouver (dans n'importe quel ordre) dans
+        # « nom prénom numéro », sans tenir compte des majuscules ni des accents. « Fatou Sow » et « Sow Fatou » marchent.
+        found = [m for m in q if all(w in _norm(f"{m.last_name} {m.first_name} {m.number}") for w in words)]
+        return jsonify([member_dict(m) for m in found[:1000]])
+    return jsonify([member_dict(m) for m in q.limit(1000)])
 
 
 def _member_fields(d, m, partial=False):

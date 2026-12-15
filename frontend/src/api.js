@@ -45,10 +45,14 @@ export const api = {
   async download(p, method = 'GET', body) {
     const res = await request(p, { method, body, raw: true })
     const cd = res.headers.get('Content-Disposition') || ''
-    const name = (cd.match(/filename="?([^";]+)"?/) || [])[1] || 'document'
-    const url = URL.createObjectURL(await res.blob())
+    const blob = await res.blob()
+    // Nom envoyé par le serveur ; à défaut (en-tête illisible), un nom correct avec la bonne extension.
+    const ext = { 'application/pdf': 'pdf', 'application/zip': 'zip', 'text/csv': 'csv',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' }[(blob.type || '').split(';')[0]] || 'pdf'
+    const name = (cd.match(/filename="?([^";]+)"?/) || [])[1] || ('document.' + ext)
+    const url = URL.createObjectURL(blob)
     const a = Object.assign(document.createElement('a'), { href: url, download: name })
-    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000)
   },
   async blobUrl(p) { return URL.createObjectURL(await (await request(p, { raw: true })).blob()) },
 }

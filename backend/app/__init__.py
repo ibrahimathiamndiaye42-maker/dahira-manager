@@ -43,7 +43,8 @@ def create_app(overrides=None):
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
-    CORS(app, origins=app.config["CORS_ORIGINS"], supports_credentials=False)
+    CORS(app, origins=app.config["CORS_ORIGINS"], supports_credentials=False,
+         expose_headers=["Content-Disposition"])  # sinon le navigateur ne voit pas le nom du fichier (domaines différents)
 
     from .api import bp
     from . import routes_core, routes_finance, routes_reports  # noqa: F401

@@ -182,15 +182,35 @@ def fund_pdf(user, fund, f, t, label, sector_id=None):
         q = q.filter(Member.sex == sx)
     if sector_id:
         q = q.filter(Member.sector_id == sector_id)
-    rows = []
-    for m in q.order_by(Member.last_name):
+    rows, by_sector = [], {}
+    for m in q.order_by(Member.last_name, Member.first_name):
         s = finance.member_statement(fund, m)
         stt = "paid" if s["total_expected"] and s["total_paid"] >= s["total_expected"] else "partial" if s["total_paid"] > 0 else (
             "unpaid" if any(r["status"] == "unpaid" for r in s["rows"]) else "pending")
-        rows.append([m.number, f"{m.last_name} {m.first_name}", m.sector.name if m.sector else "-", fmt_money(s["total_expected"]),
-                     fmt_money(s["total_paid"]), fmt_money(s["remaining"]), STATUS_FR[stt]])
-    blocks += [("h", "Situation par membre"), ("table", ["N°", "Membre", "Secteur", "Attendu", "Payé", "Reste", "Statut"], rows,
-                                               {"weights": [1.4, 2.4, 1.4, 1.2, 1.2, 1.2, 1.4]})]
+        sname = m.sector.name if m.sector else "Sans secteur"
+        acc = by_sector.setdefault(sname, {"n": 0, "expected": 0, "paid": 0})
+        acc["n"] += 1
+        acc["expected"] += s["total_expected"]
+        acc["paid"] += s["total_paid"]
+        rows.append((sname, [m.number, f"{m.last_name} {m.first_name}", sname, fmt_money(s["total_expected"]),
+                             fmt_money(s["total_paid"]), fmt_money(s["remaining"]), STATUS_FR[stt]]))
+    rows = [r for _, r in sorted(rows, key=lambda x: x[0].lower())]  # regroupés par secteur, puis par nom
+    # Totaux pour chaque secteur (caisse individuelle : on additionne les versements de ses membres)
+    srows = []
+    for sname in sorted(by_sector, key=str.lower):
+        a = by_sector[sname]
+        rest = max(a["expected"] - a["paid"], 0)
+        srows.append([sname, a["n"], fmt_money(a["expected"]), fmt_money(a["paid"]), fmt_money(rest),
+                      f"{round(float(a['paid'] / a['expected'] * 100), 1) if a['expected'] else 0.0} %"])
+    te, tp = sum((a["expected"] for a in by_sector.values()), 0), sum((a["paid"] for a in by_sector.values()), 0)
+    blocks += [("h", "Total par secteur"),
+               ("table", ["Secteur", "Membres", "Attendu", "Versé", "Reste", "Taux"], srows,
+                {"weights": [2.4, 1, 1.4, 1.4, 1.4, 1],
+                 "total": ["TOTAL", sum(a["n"] for a in by_sector.values()), fmt_money(te), fmt_money(tp),
+                           fmt_money(max(te - tp, 0)), f"{round(float(tp / te * 100), 1) if te else 0.0} %"]}),
+               ("h", "Situation par membre"),
+               ("table", ["N°", "Membre", "Secteur", "Attendu", "Payé", "Reste", "Statut"], rows,
+                {"weights": [1.4, 2.4, 1.4, 1.2, 1.2, 1.2, 1.4]})]
     if flows_allowed(user, fund) and not sector_id:
         pays = Payment.query.filter_by(fund_id=fund.id, status="active")
         if f:
