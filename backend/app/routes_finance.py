@@ -15,6 +15,8 @@ from .utils import ApiError, D, audit, parse_date, serialize, to_utc, to_utc_pai
 def fund_dict(f):
     d = serialize(f)
     d["custom_schedule"] = finance.custom_items(f)
+    d["auto_rule"] = finance.fund_rule(f)
+    d["auto_enroll"] = f.scope == "members" and finance.effective_rule(f) is not None
     return d
 
 
@@ -81,6 +83,10 @@ def funds_create():
     f = Fund(name=name, description=d.get("description"), objective=d.get("objective"),
              gender_scope=d.get("gender_scope", "mixed"), scope=d.get("scope", "members"), created_by=g.user.id)
     _apply_structure(f, d)
+    if f.scope == "members":
+        # les futurs membres qui répondent aux mêmes critères seront inscrits d'office (sauf choix contraire)
+        rule = {"manual": True} if d.get("auto_enroll") is False else finance.auto_rule_from(d.get("selection"))
+        f.auto_rule = json.dumps(rule)
     db.session.add(f)
     db.session.flush()
     if f.scope == "sectors":
@@ -120,6 +126,21 @@ def funds_update(fid):
         Installment.query.filter_by(fund_id=f.id).delete(synchronize_session=False)
         db.session.flush()
         finance.generate_installments(f)
+    auto_added = 0
+    if "auto_enroll" in d or d.get("sync_members"):
+        if f.scope == "sectors":
+            raise ApiError("Caisse par secteur : l'inscription automatique ne s'applique qu'aux caisses individuelles")
+        if d.get("auto_enroll") is False:
+            f.auto_rule = json.dumps({"manual": True})
+        else:
+            if not finance.fund_is_open(f):
+                raise ApiError("Cette caisse est terminée ou désactivée : on ne peut plus y ajouter de membres")
+            if "auto_enroll" in d:  # (ré)activation : règle demandée, sinon la précédente, sinon tous les membres de la catégorie
+                prev = finance.fund_rule(f)
+                f.auto_rule = json.dumps((None if d.get("selection") is None else finance.auto_rule_from(d["selection"]))
+                                         or (prev if prev and not prev.get("manual") else {"all": True}))
+            db.session.flush()
+            auto_added = finance.sync_auto_members(f)  # rattrape tout de suite les membres déjà enregistrés et concernés
     for k in ("description", "objective"):
         if k in d:
             setattr(f, k, d[k])
@@ -127,9 +148,9 @@ def funds_update(fid):
         f.is_active = bool(d["is_active"])
     if "name" in d and d["name"].strip():
         f.name = d["name"].strip()
-    audit(g.user, "fund_update", "fund", f.id, old=old, new=fund_dict(f))
+    audit(g.user, "fund_update", "fund", f.id, old=old, new={**fund_dict(f), "auto_added": auto_added})
     db.session.commit()
-    return jsonify(fund_dict(f))
+    return jsonify({**fund_dict(f), "auto_added": auto_added})
 
 
 @bp.post("/funds/<int:fid>/members")

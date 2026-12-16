@@ -4,7 +4,7 @@ import { api, can, money, FREQ, MODE } from '../api'
 const funds = ref([]); const sectors = ref([]); const error = ref(''); const show = ref(false)
 const today = new Date().toISOString().slice(0, 10)
 const f = reactive({ name: '', description: '', objective: '', scope: 'members', frequency: 'monthly', mode: 'scheduled', start_date: today, end_date: '', gender_scope: 'mixed', amountMode: 'per', amount: '', custom: '',
-  all: true, sex: '', sector_ids: [] })
+  all: true, sex: '', sector_ids: [], autoEnroll: true })
 async function load() { funds.value = await api.get('/funds'); sectors.value = await api.get('/sectors') }
 onMounted(() => load().catch((e) => (error.value = e.message)))
 async function create() {
@@ -15,6 +15,7 @@ async function create() {
     if (f.amount) { if (f.amountMode === 'per') body.installment_amount = f.amount; else body.total_per_member = f.amount }
     if (f.frequency === 'custom') body.custom_schedule = JSON.parse(f.custom || '[]')
     if (f.all === false && !f.sex && !f.sector_ids.length) body.selection = {}
+    if (f.scope === 'members') body.auto_enroll = f.autoEnroll
     const r = await api.post('/funds', body)
     show.value = false; await load(); alert(`Caisse créée : ${r.members} membre(s), ${r.installments} échéance(s).`)
   } catch (e) { error.value = e.message }
@@ -55,6 +56,8 @@ async function create() {
       <div class="field"><label>Secteurs (aucun = tous)</label><select multiple v-model="f.sector_ids"><option v-for="s in sectors" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
     </div>
     <p v-if="f.scope === 'members' && f.mode === 'flexible'" class="muted">Chaque membre a un <b>total attendu</b> (montant × nombre de périodes, ou total fixé). Il verse quand il peut, sans obligation chaque période ; le calendrier sert seulement de repère. Vous pourrez ajuster le total d'un membre ensuite.</p>
+    <label v-if="f.scope === 'members'" style="display:flex;gap:.5rem;align-items:flex-start;margin:.6rem 0"><input type="checkbox" v-model="f.autoEnroll" style="width:auto;margin-top:.25rem" />
+      <span><b>Ajouter automatiquement les futurs membres concernés</b><br /><small class="muted">Tout nouveau membre qui répond à ces critères (catégorie et secteurs) est ajouté à la caisse dès son enregistrement, avec les mêmes cotisations que les autres, tant que la date de fin n'est pas dépassée.</small></span></label>
     <p class="muted">Les échéances sont générées automatiquement pour les membres sélectionnés. D'autres membres pourront être ajoutés ensuite.</p>
     <button class="btn" @click="create">Créer la caisse</button> <button class="btn light" @click="show = false">Annuler</button>
   </div></div>

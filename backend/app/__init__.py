@@ -17,6 +17,7 @@ from .models import BackupLog, User, db, utcnow
 from .utils import ApiError
 
 migrate = Migrate()
+APP_VERSION = "4.2"
 jwt = JWTManager()
 
 
@@ -62,6 +63,10 @@ def create_app(overrides=None):
     def unexpected(e):
         db.session.rollback()
         app.logger.exception("Erreur inattendue")  # détails dans les logs, jamais renvoyés au client
+        from sqlalchemy.exc import OperationalError, ProgrammingError
+        if isinstance(e, (OperationalError, ProgrammingError)) and any(
+                k in str(e).lower() for k in ("no such column", "does not exist", "undefinedcolumn")):
+            return jsonify({"error": "La base de données n'est pas à jour : lancez « flask db upgrade » sur la base utilisée par ce serveur."}), 500
         return jsonify({"error": "Erreur interne du serveur"}), 500
 
     @jwt.unauthorized_loader
@@ -75,10 +80,34 @@ def create_app(overrides=None):
 
     @app.get("/api/health")
     def health():
-        return jsonify({"status": "ok"})
+        # Version du serveur et état du schéma : permet de vérifier d'un coup d'œil que le bon code est déployé
+        # et que la migration V4.2 (colonne funds.auto_rule) a bien été appliquée sur la base.
+        try:
+            from sqlalchemy import inspect
+            schema_ok = "auto_rule" in {c["name"] for c in inspect(db.engine).get_columns("funds")}
+        except Exception:
+            schema_ok = None
+        return jsonify({"status": "ok", "version": APP_VERSION, "schema_v42": schema_ok})
 
     register_cli(app)
+    ensure_schema(app)
     return app
+
+
+def ensure_schema(app):
+    """Filet de sécurité : si le nouveau code est déployé avant la migration (Vercel n'exécute pas « flask db upgrade »),
+    ajoute lui-même la colonne récente manquante au lieu de faire échouer toutes les pages en erreur 500.
+    Sans effet si la base est à jour ou vide ; ne bloque jamais le démarrage."""
+    try:
+        from sqlalchemy import inspect, text
+        with app.app_context():
+            insp = inspect(db.engine)
+            if "funds" in insp.get_table_names() and "auto_rule" not in {c["name"] for c in insp.get_columns("funds")}:
+                with db.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE funds ADD COLUMN auto_rule TEXT"))
+                app.logger.warning("Colonne funds.auto_rule ajoutée automatiquement (migration V4.2 non lancée).")
+    except Exception:
+        app.logger.exception("Vérification du schéma impossible (lancez « flask db upgrade »)")
 
 
 def register_cli(app):

@@ -11,6 +11,12 @@ const error = ref(''); const ok = ref(''); const filters = reactive({ status: ''
 const pay = reactive({ member_id: '', amount: '', method: '', reference: '', comment: '' })
 const exp = reactive({ amount: '', reason: '', responsible: '', sector_id: '' }); const tr = reactive({ amount: '', beneficiary: '', reason: '' }); const jus = reactive({ tid: null, kind: 'expense', amount: '', reason: '' })
 const hidden = computed(() => fund.value?.stats.flows_hidden)
+async function patchAuto(body, msg) {
+  error.value = ok.value = ''
+  try { const r = await api.patch('/funds/' + id, body); ok.value = msg(r); await load() } catch (e) { error.value = e.message }
+}
+const setAuto = (on) => patchAuto({ auto_enroll: on }, (r) => on ? `Ajout automatique réactivé : ${r.auto_added} membre(s) ajouté(s) à la caisse.` : 'Ajout automatique désactivé pour cette caisse.')
+const syncNow = () => patchAuto({ sync_members: true }, (r) => r.auto_added ? `${r.auto_added} membre(s) manquant(s) ajouté(s) à la caisse, avec leurs cotisations.` : 'Aucun membre manquant : tous les membres concernés sont déjà dans la caisse.')
 const secFilter = ref('') // filtre « secteur » des onglets Contributions et Dépenses (caisses par secteur)
 const spaysShown = computed(() => (secFilter.value ? spays.value.filter((p) => p.sector_id === Number(secFilter.value)) : spays.value))
 const spaysTotal = computed(() => spaysShown.value.filter((p) => p.status === 'active').reduce((s, p) => s + Number(p.amount), 0))
@@ -67,6 +73,10 @@ const memberName = (mid) => members.value.find((m) => m.id === mid)
   <template v-if="fund">
     <div class="head"><h1>{{ fund.name }}</h1><div><button v-if="can('funds.write')" class="btn light" @click="openCfg">Modifier la configuration</button> <button v-if="can('reports.read')" class="btn light" @click="dl('/reports/fund/' + id)">Rapport PDF</button></div></div>
     <p class="muted"><b>{{ MODE[fund.mode] }}</b> — {{ FREQ[fund.frequency] }} · {{ { mixed: 'Caisse commune', men: 'Hommes', women: 'Femmes' }[fund.gender_scope] }} {{ fund.description ? '· ' + fund.description : '' }}</p>
+    <p v-if="fund.scope !== 'sectors' && can('funds.write')" class="muted">
+      <template v-if="fund.auto_enroll">✅ Tout nouveau membre concerné est ajouté automatiquement à cette caisse, avec les mêmes cotisations, tant que la date de fin n'est pas dépassée.
+        <button class="btn sm light" @click="syncNow">Ajouter maintenant les membres manquants</button> <button class="btn sm light" @click="setAuto(false)">Désactiver</button></template>
+      <template v-else>L'ajout automatique des nouveaux membres est désactivé pour cette caisse. <button class="btn sm" @click="setAuto(true)">Réactiver</button></template></p>
     <p v-if="fund.scope === 'sectors'" class="muted">Caisse alimentée par les contributions de chaque secteur (par {{ { weekly: 'semaine', monthly: 'mois', daily: 'jour', every2days: '2 jours', yearly: 'année' }[fund.frequency] || 'période' }}), sans obligation de verser à chaque période.</p>
     <p v-else-if="fund.mode === 'flexible'" class="muted">Rythme libre : chaque membre a un total attendu et verse quand il peut, sans obligation de payer chaque période.</p>
     <div class="stats">

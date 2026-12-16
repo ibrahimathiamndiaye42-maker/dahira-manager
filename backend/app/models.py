@@ -118,6 +118,8 @@ class Fund(db.Model):
     installment_amount = db.Column(Money)  # montant par échéance (par défaut)
     total_per_member = db.Column(Money)  # ou total à répartir sur les échéances
     custom_schedule = db.Column(db.Text)  # JSON [{date, amount?, label?}]
+    # Règle d'inscription automatique des futurs membres (JSON {all?, sex?, sector_ids?}) ; NULL = pas d'inscription automatique
+    auto_rule = db.Column(db.Text)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"))

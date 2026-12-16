@@ -30,7 +30,7 @@ async function save() {
     if (photo.value) await api.upload(`/members/${m.id}/photo`, await cropPortrait(photo.value))
     let sigErr = ''
     if (signature.value) { try { await api.upload(`/members/${m.id}/signature`, signature.value) } catch (e) { sigErr = ` Signature non enregistrée : ${e.message}` } }
-    ok.value = `Membre ${m.number} créé, carte générée.` + sigErr; show.value = false; photo.value = preview.value = signature.value = sigPreview.value = null
+    ok.value = `Membre ${m.number} créé, carte générée.` + (m.auto_funds?.length ? ` Inscrit automatiquement dans : ${m.auto_funds.join(', ')}.` : '') + (m.auto_skipped?.length ? ` ATTENTION, non ajouté (montant de cotisation non défini) dans : ${m.auto_skipped.join(', ')}.` : '') + sigErr; show.value = false; photo.value = preview.value = signature.value = sigPreview.value = null
     Object.assign(form, { last_name: '', first_name: '', phone: '', notes: '' }); load()
   } catch (e) { error.value = e.message }
 }

@@ -436,9 +436,11 @@ def members_create():
     db.session.add(m)
     db.session.flush()
     make_card(m, g.user, "inscription")
-    audit(g.user, "member_create", "member", m.id, new=member_dict(m))
+    skipped = []
+    funds = finance.auto_enroll(m, skipped=skipped)  # inscrit d'office dans les caisses dont il remplit les critères
+    audit(g.user, "member_create", "member", m.id, new={**member_dict(m), "auto_funds": [f.name for f in funds], "auto_skipped": skipped})
     db.session.commit()
-    return jsonify(member_dict(m)), 201
+    return jsonify({**member_dict(m), "auto_funds": [f.name for f in funds], "auto_skipped": skipped}), 201
 
 
 @bp.get("/members/<int:mid>")
@@ -465,9 +467,11 @@ def members_update(mid):
         m.is_active = bool(d["is_active"])
     db.session.flush()
     make_card(m, g.user, "modification des informations")
-    audit(g.user, "member_update", "member", m.id, old=old, new=member_dict(m))
+    skipped = []
+    funds = finance.auto_enroll(m, skipped=skipped)  # réactivation ou changement de secteur : inscription dans les caisses concernées
+    audit(g.user, "member_update", "member", m.id, old=old, new={**member_dict(m), "auto_funds": [f.name for f in funds], "auto_skipped": skipped})
     db.session.commit()
-    return jsonify(member_dict(m))
+    return jsonify({**member_dict(m), "auto_funds": [f.name for f in funds], "auto_skipped": skipped})
 
 
 @bp.post("/members/<int:mid>/photo")

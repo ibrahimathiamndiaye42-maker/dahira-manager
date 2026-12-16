@@ -127,6 +127,110 @@ def select_members(criteria, gender_scope="mixed"):
     return ids
 
 
+# ---------- inscription automatique des nouveaux membres ----------
+def auto_rule_from(selection):
+    """Règle d'inscription tirée des critères de sélection d'une nouvelle caisse (all / sex / sector_ids).
+    Une sélection purement manuelle (liste de membres choisis un par un) donne {"manual": True} : pas d'ajout automatique."""
+    sel = selection or {}
+    rule = {}
+    if sel.get("all"):
+        rule["all"] = True
+    if sel.get("sex") in ("H", "F"):
+        rule["sex"] = sel["sex"]
+    if sel.get("sector_ids"):
+        rule["sector_ids"] = [int(x) for x in sel["sector_ids"]]
+    return rule or {"manual": True}
+
+
+def fund_rule(fund):
+    try:
+        return json.loads(fund.auto_rule) if fund.auto_rule else None
+    except ValueError:
+        return None
+
+
+def effective_rule(fund):
+    """Qui doit être inscrit d'office dans la caisse. Sans règle enregistrée (caisses créées avant la V4.2), tout membre
+    de la catégorie de la caisse (hommes / femmes / tous) est concerné. None = ajout automatique désactivé."""
+    rule = fund_rule(fund)
+    if rule and rule.get("manual"):
+        return None
+    return rule or {"all": True}
+
+
+def fund_is_open(fund, today=None):
+    """Caisse individuelle active dont la date de fin n'est pas encore dépassée."""
+    if not fund.is_active or fund.scope == "sectors":
+        return False
+    end = fund.end_date
+    if end is None:
+        try:
+            end = schedule(fund)[-1][0]
+        except ApiError:
+            return False
+    return end >= (today or date.today())
+
+
+def matches_rule(fund, rule, member):
+    if not member.is_active:
+        return False
+    if fund.gender_scope == "men" and member.sex != "H" or fund.gender_scope == "women" and member.sex != "F":
+        return False
+    if rule.get("sex") and member.sex != rule["sex"]:
+        return False
+    if rule.get("sector_ids") and member.sector_id not in rule["sector_ids"]:
+        return False
+    return True
+
+
+def _enroll(fund, member):
+    """Ajoute le membre à la caisse avec toutes ses échéances, comme les autres membres. False si la caisse ne peut pas
+    calculer son montant : rien n'est alors laissé à moitié créé."""
+    fm = FundMember(fund_id=fund.id, member_id=member.id)
+    db.session.add(fm)
+    db.session.flush()
+    try:
+        generate_installments(fund, [member.id])
+        db.session.flush()
+        return True
+    except ApiError:
+        Installment.query.filter_by(fund_id=fund.id, member_id=member.id).delete(synchronize_session=False)
+        db.session.delete(fm)
+        db.session.flush()
+        return False
+
+
+def auto_enroll(member, today=None, skipped=None):
+    """Inscrit un membre (nouveau, réactivé ou changé de secteur) dans toutes les caisses individuelles ouvertes
+    auxquelles il doit participer. Ne retire jamais personne. Retourne la liste des caisses."""
+    out = []
+    if not member.is_active:
+        return out
+    enrolled = {fid for (fid,) in db.session.query(FundMember.fund_id).filter_by(member_id=member.id)}
+    for f in Fund.query.filter(Fund.scope == "members", Fund.is_active.is_(True)).all():
+        rule = effective_rule(f)
+        if f.id in enrolled or rule is None or not fund_is_open(f, today) or not matches_rule(f, rule, member):
+            continue
+        if _enroll(f, member):
+            out.append(f)
+        elif skipped is not None:
+            skipped.append(f.name)  # caisse concernée mais montant non défini : on le signale au lieu d'échouer en silence
+    return out
+
+
+def sync_auto_members(fund):
+    """Ajoute à la caisse tous les membres actifs concernés qui n'y sont pas encore (rattrapage). Retourne le nombre."""
+    rule = effective_rule(fund)
+    if rule is None:
+        return 0
+    existing = {mid for (mid,) in db.session.query(FundMember.member_id).filter_by(fund_id=fund.id)}
+    n = 0
+    for m in Member.query.filter(Member.is_active.is_(True)).order_by(Member.id).all():
+        if m.id not in existing and matches_rule(fund, rule, m) and _enroll(fund, m):
+            n += 1
+    return n
+
+
 def status_of(expected, paid, due_date, today=None):
     today = today or date.today()
     if paid >= expected:
